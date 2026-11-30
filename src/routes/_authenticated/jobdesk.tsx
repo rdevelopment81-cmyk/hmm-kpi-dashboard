@@ -197,7 +197,7 @@ function JobdeskPage() {
                 )}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {j.profile_id === user?.userId && (
+                {user && j.profile_id === user.userId && (
                   <UploadProofDialog userId={user.userId} jobdeskId={j.id} hasFile={!!j.file_url} />
                 )}
                 {j.file_url && (

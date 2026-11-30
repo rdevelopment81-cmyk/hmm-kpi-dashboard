@@ -246,13 +246,12 @@ function MyDivisionCard({ user }: { user: any }) {
               <span className="text-3xl font-bold">{avgKpi}</span>
               <span className="text-xs text-muted-foreground">/ 100</span>
               <Badge
-                className={`ml-auto text-xs ${
-                  isGood
+                className={`ml-auto text-xs ${isGood
                     ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300"
                     : isWarning
                       ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                       : "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
-                }`}
+                  }`}
               >
                 {isGood ? "Baik" : isWarning ? "Cukup" : "Perlu Evaluasi"}
               </Badge>
@@ -300,9 +299,8 @@ function MyDivisionCard({ user }: { user: any }) {
               {divInfo.members.map((m: any) => (
                 <div
                   key={m.id}
-                  className={`flex items-center gap-3 rounded-lg border p-2.5 transition-colors ${
-                    m.id === user.userId ? "border-primary/50 bg-primary/5" : "bg-card"
-                  }`}
+                  className={`flex items-center gap-3 rounded-lg border p-2.5 transition-colors ${m.id === user.userId ? "border-primary/50 bg-primary/5" : "bg-card"
+                    }`}
                 >
                   <Avatar className="h-8 w-8">
                     <AvatarImage src={m.avatar_url ?? undefined} />
@@ -386,7 +384,7 @@ function MyPendingJobdesks({ userId }: { userId: string }) {
           </div>
         ) : (
           <div className="space-y-2.5">
-            {jobs.map((j: any) => {
+            {(jobs ?? []).map((j: any) => {
               const isRevision = j.status === "ditolak";
               return (
                 <div
@@ -397,11 +395,10 @@ function MyPendingJobdesks({ userId }: { userId: string }) {
                     <p className="font-medium text-xs sm:text-sm line-clamp-1">{j.title}</p>
                     <Badge
                       variant="outline"
-                      className={`shrink-0 text-[10px] ${
-                        isRevision
+                      className={`shrink-0 text-[10px] ${isRevision
                           ? "border-rose-400 bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
                           : "border-amber-400 bg-amber-50 text-amber-700 dark:bg-amber-950 dark:text-amber-300"
-                      }`}
+                        }`}
                     >
                       {isRevision ? "Perlu Revisi" : "Belum Selesai"}
                     </Badge>
@@ -491,7 +488,7 @@ function MyUpcomingMeetings({ divisionId }: { divisionId: string | null }) {
           </div>
         ) : (
           <div className="space-y-2.5">
-            {meetings.map((m: any) => (
+            {(meetings ?? []).map((m: any) => (
               <div
                 key={m.id}
                 className="flex items-center justify-between gap-3 rounded-lg border p-3 hover:bg-muted/40 transition-colors"

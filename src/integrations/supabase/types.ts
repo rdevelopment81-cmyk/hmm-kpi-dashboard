@@ -84,6 +84,7 @@ export type Database = {
           reviewed_by: string | null;
           seksi_name: string | null;
           status: Database["public"]["Enums"]["jobdesk_status"];
+          timing: string | null;
           title: string;
           updated_at: string;
         };
@@ -102,6 +103,7 @@ export type Database = {
           reviewed_by?: string | null;
           seksi_name?: string | null;
           status?: Database["public"]["Enums"]["jobdesk_status"];
+          timing?: string | null;
           title: string;
           updated_at?: string;
         };
@@ -120,6 +122,7 @@ export type Database = {
           reviewed_by?: string | null;
           seksi_name?: string | null;
           status?: Database["public"]["Enums"]["jobdesk_status"];
+          timing?: string | null;
           title?: string;
           updated_at?: string;
         };
@@ -316,6 +319,7 @@ export type Database = {
           id_kartu: string | null;
           jabatan: string | null;
           nim: string | null;
+          phone_number: string | null;
           status: Database["public"]["Enums"]["profile_status"];
           updated_at: string;
         };
@@ -329,6 +333,7 @@ export type Database = {
           id_kartu?: string | null;
           jabatan?: string | null;
           nim?: string | null;
+          phone_number?: string | null;
           status?: Database["public"]["Enums"]["profile_status"];
           updated_at?: string;
         };
@@ -342,6 +347,7 @@ export type Database = {
           id_kartu?: string | null;
           jabatan?: string | null;
           nim?: string | null;
+          phone_number?: string | null;
           status?: Database["public"]["Enums"]["profile_status"];
           updated_at?: string;
         };
@@ -404,6 +410,10 @@ export type Database = {
       };
       is_ketuplak: {
         Args: { _proker_id: string; _user_id: string };
+        Returns: boolean;
+      };
+      is_koordinator: {
+        Args: { _proker_id: string; _seksi_name: string; _user_id: string };
         Returns: boolean;
       };
       record_attendance: {

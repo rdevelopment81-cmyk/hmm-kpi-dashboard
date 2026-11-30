@@ -879,7 +879,7 @@ function SeksiList({ assignments, canManage, allProfiles, prokerId, prokerName, 
         <SeksiDetailDialog
           seksiName={selectedSeksi}
           isOpen={!!selectedSeksi}
-          onOpenChange={(open) => !open && setSelectedSeksi(null)}
+          onOpenChange={(open: boolean) => !open && setSelectedSeksi(null)}
           prokerId={prokerId}
           prokerName={prokerName}
           assignments={assignments}
