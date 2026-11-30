@@ -170,6 +170,25 @@ function MeetingsPage() {
   );
 }
 
+function getAttendanceBadge(status: string) {
+  switch (status) {
+    case "telat":
+      return { label: "TELAT", className: "bg-destructive text-destructive-foreground" };
+    case "izin":
+      return {
+        label: "IZIN",
+        className: "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-300",
+      };
+    case "sakit":
+      return {
+        label: "SAKIT",
+        className: "bg-sky-100 text-sky-800 border-sky-300 dark:bg-sky-950 dark:text-sky-300",
+      };
+    default:
+      return { label: "HADIR", className: "bg-primary text-primary-foreground" };
+  }
+}
+
 function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () => void }) {
   const { data: rows, isLoading } = useQuery({
     queryKey: ["attendance", meeting.id],
@@ -184,6 +203,14 @@ function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () 
     },
     enabled: !!meeting.id,
   });
+
+  const counts = (rows ?? []).reduce(
+    (acc: Record<string, number>, r: any) => {
+      acc[r.status] = (acc[r.status] ?? 0) + 1;
+      return acc;
+    },
+    { hadir: 0, telat: 0, izin: 0, sakit: 0 },
+  );
 
   return (
     <Dialog
@@ -209,7 +236,11 @@ function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () 
               </p>
             )}
             <p className="mt-1 text-sm text-muted-foreground">
-              Total hadir: <b>{rows?.length ?? 0}</b>
+              Total tercatat: <b>{rows?.length ?? 0}</b>{" "}
+              <span className="text-xs">
+                (Hadir: {counts.hadir} · Telat: {counts.telat} · Izin: {counts.izin} · Sakit:{" "}
+                {counts.sakit})
+              </span>
             </p>
           </div>
 
@@ -221,29 +252,35 @@ function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () 
             </p>
           ) : (
             <div className="grid gap-2 max-h-[60vh] overflow-y-auto pr-1">
-              {(rows ?? []).map((r: any) => (
-                <div key={r.id} className="flex items-center gap-3 rounded-lg border p-3">
-                  <Avatar className="h-10 w-10">
-                    <AvatarImage src={r.profiles?.avatar_url ?? undefined} />
-                    <AvatarFallback>
-                      {(r.profiles?.full_name ?? "??").slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="flex-1 min-w-0">
-                    <p className="font-medium truncate">{r.profiles?.full_name ?? "-"}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {r.profiles?.divisions?.name ?? "Belum ada divisi"} ·{" "}
-                      {new Date(r.tap_time).toLocaleTimeString("id-ID", {
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </p>
+              {(rows ?? []).map((r: any) => {
+                const badge = getAttendanceBadge(r.status);
+                return (
+                  <div key={r.id} className="flex items-center gap-3 rounded-lg border p-3">
+                    <Avatar className="h-10 w-10">
+                      <AvatarImage src={r.profiles?.avatar_url ?? undefined} />
+                      <AvatarFallback>
+                        {(r.profiles?.full_name ?? "??").slice(0, 2).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-medium truncate">{r.profiles?.full_name ?? "-"}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {r.profiles?.divisions?.name ?? "Belum ada divisi"} ·{" "}
+                        {new Date(r.tap_time).toLocaleTimeString("id-ID", {
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                      {r.note && (
+                        <p className="text-xs italic text-muted-foreground mt-0.5">
+                          Catatan: {r.note}
+                        </p>
+                      )}
+                    </div>
+                    <Badge className={badge.className}>{badge.label}</Badge>
                   </div>
-                  <Badge variant={r.status === "telat" ? "destructive" : "default"}>
-                    {r.status === "telat" ? "TELAT" : "HADIR"}
-                  </Badge>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

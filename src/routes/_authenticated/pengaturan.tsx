@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -12,7 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { toast } from "sonner";
-import { KeyRound, User, Sliders, ShieldCheck, CheckCircle2, Loader2 } from "lucide-react";
+import { KeyRound, User, Sliders, ShieldCheck, CheckCircle2, Loader2, Camera } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/pengaturan")({
   component: SettingsPage,
@@ -26,7 +26,10 @@ function SettingsPage() {
 
   // Profile Edit State
   const [fullName, setFullName] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
   const [isUpdatingProfile, setIsUpdatingProfile] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
 
   // Password Change State
   const [newPassword, setNewPassword] = useState("");
@@ -44,8 +47,9 @@ function SettingsPage() {
   });
 
   useEffect(() => {
-    if (user?.profile?.full_name) {
-      setFullName(user.profile.full_name);
+    if (user?.profile) {
+      setFullName(user.profile.full_name ?? "");
+      setPhoneNumber(user.profile.phone_number ?? "");
     }
   }, [user]);
 
@@ -75,6 +79,50 @@ function SettingsPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
+  async function handleAvatarChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file || !user) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("File harus berupa gambar (JPG, PNG, atau WebP)");
+      return;
+    }
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("Ukuran foto maksimal 2 MB");
+      return;
+    }
+
+    setIsUploadingAvatar(true);
+    const ext = file.name.split(".").pop()?.toLowerCase() || "jpg";
+    const path = `${user.userId}/avatar_${Date.now()}.${ext}`;
+    const { error: upErr } = await supabase.storage
+      .from("avatars")
+      .upload(path, file, { upsert: true });
+
+    if (upErr) {
+      setIsUploadingAvatar(false);
+      toast.error(upErr.message);
+      return;
+    }
+
+    const { data: pub } = supabase.storage.from("avatars").getPublicUrl(path);
+    const { error: updErr } = await supabase
+      .from("profiles")
+      .update({ avatar_url: pub.publicUrl })
+      .eq("id", user.userId);
+    setIsUploadingAvatar(false);
+
+    if (updErr) {
+      toast.error(updErr.message);
+      return;
+    }
+
+    toast.success("Foto profil berhasil diperbarui");
+    await refetchUser();
+    qc.invalidateQueries({ queryKey: ["profiles-list"] });
+    qc.invalidateQueries({ queryKey: ["all-profiles"] });
+  }
+
   async function handleUpdateProfile(e: React.FormEvent) {
     e.preventDefault();
     if (!fullName.trim()) {
@@ -84,7 +132,10 @@ function SettingsPage() {
     setIsUpdatingProfile(true);
     const { error } = await supabase
       .from("profiles")
-      .update({ full_name: fullName.trim() })
+      .update({
+        full_name: fullName.trim(),
+        phone_number: phoneNumber.trim() || null,
+      })
       .eq("id", user!.userId);
     setIsUpdatingProfile(false);
 
@@ -93,7 +144,9 @@ function SettingsPage() {
       return;
     }
     toast.success("Profil berhasil diperbarui");
-    refetchUser();
+    await refetchUser();
+    qc.invalidateQueries({ queryKey: ["profiles-list"] });
+    qc.invalidateQueries({ queryKey: ["all-profiles"] });
   }
 
   async function handleChangePassword(e: React.FormEvent) {
@@ -160,27 +213,53 @@ function SettingsPage() {
             </CardHeader>
             <CardContent>
               <form onSubmit={handleUpdateProfile} className="space-y-4">
-                <div className="flex items-center gap-4 rounded-lg bg-muted/40 p-4">
-                  <Avatar className="h-16 w-16 border-2 border-primary/20">
-                    <AvatarImage src={user.profile?.avatar_url ?? undefined} />
-                    <AvatarFallback className="bg-primary text-primary-foreground text-lg">
-                      {(user.profile?.full_name ?? "?").slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
-                  <div className="space-y-1">
-                    <p className="font-semibold text-base leading-tight">
-                      {user.profile?.full_name || user.email}
-                    </p>
-                    <p className="text-xs text-muted-foreground">{user.email}</p>
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      <Badge variant="secondary">
-                        {user.division?.name || "BPH / Tanpa Divisi"}
-                      </Badge>
-                      <Badge variant="outline">{user.profile?.jabatan || "Pengurus"}</Badge>
-                      <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white">
-                        <CheckCircle2 className="mr-1 h-3 w-3" /> Aktif
-                      </Badge>
+                <div className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-lg bg-muted/40 p-4">
+                  <div className="flex items-center gap-4 flex-1">
+                    <Avatar className="h-16 w-16 border-2 border-primary/20">
+                      <AvatarImage src={user.profile?.avatar_url ?? undefined} />
+                      <AvatarFallback className="bg-primary text-primary-foreground text-lg">
+                        {(user.profile?.full_name ?? "?").slice(0, 2).toUpperCase()}
+                      </AvatarFallback>
+                    </Avatar>
+                    <div className="space-y-1">
+                      <p className="font-semibold text-base leading-tight">
+                        {user.profile?.full_name || user.email}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{user.email}</p>
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        <Badge variant="secondary">
+                          {user.division?.name || "BPH / Tanpa Divisi"}
+                        </Badge>
+                        <Badge variant="outline">{user.profile?.jabatan || "Pengurus"}</Badge>
+                        <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white">
+                          <CheckCircle2 className="mr-1 h-3 w-3" /> Aktif
+                        </Badge>
+                      </div>
                     </div>
+                  </div>
+                  <div>
+                    <input
+                      ref={avatarInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      onChange={handleAvatarChange}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isUploadingAvatar}
+                      onClick={() => avatarInputRef.current?.click()}
+                      className="gap-1.5"
+                    >
+                      {isUploadingAvatar ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Camera className="h-4 w-4" />
+                      )}
+                      {isUploadingAvatar ? "Mengunggah..." : "Ganti Foto"}
+                    </Button>
                   </div>
                 </div>
 
@@ -192,6 +271,16 @@ function SettingsPage() {
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       placeholder="Nama lengkap Anda"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="phone">Nomor WhatsApp</Label>
+                    <Input
+                      id="phone"
+                      type="tel"
+                      value={phoneNumber}
+                      onChange={(e) => setPhoneNumber(e.target.value)}
+                      placeholder="Contoh: 08123456789"
                     />
                   </div>
                   <div className="space-y-2">
@@ -226,7 +315,7 @@ function SettingsPage() {
                 <div className="flex justify-end pt-2">
                   <Button type="submit" disabled={isUpdatingProfile}>
                     {isUpdatingProfile && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                    Simpan Perubahan Nama
+                    Simpan Perubahan Profil
                   </Button>
                 </div>
               </form>

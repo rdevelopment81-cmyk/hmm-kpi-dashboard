@@ -14,6 +14,7 @@ export interface CurrentUserData {
     jabatan: string | null;
     id_kartu: string | null;
     avatar_url: string | null;
+    phone_number: string | null;
     email: string | null;
   } | null;
   roles: AppRole[];

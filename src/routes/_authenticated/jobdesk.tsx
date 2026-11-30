@@ -1,9 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/use-current-user";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,7 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Plus, FileText, CheckCircle2, XCircle, Download, Upload, Trash2 } from "lucide-react";
+import { Plus, FileText, Download, Upload, Trash2, Search } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/jobdesk")({
   component: JobdeskPage,
@@ -46,51 +46,61 @@ const STATUS_LABEL: Record<string, string> = {
   ditolak: "Belum Selesai",
 };
 
+function isJobdeskDone(status: string) {
+  return status === "disetujui" || status === "diajukan";
+}
+
 function JobdeskPage() {
   const { data: user } = useCurrentUser();
   const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "selesai" | "belum">("all");
+  const [prokerFilter, setProkerFilter] = useState<string>("all");
+  const [scopeFilter, setScopeFilter] = useState<"all" | "mine">("all");
+
   const isHrOrBph = user?.roles.some((r) => r === "hr_admin" || r === "bph");
   const isKadiv = user?.roles.includes("kadiv");
-  const canReview = isHrOrBph || isKadiv;
+  const canManage = isHrOrBph || isKadiv;
 
   const { data: jobs } = useQuery({
     queryKey: ["jobdesks"],
     queryFn: async () => {
       const { data } = await supabase
         .from("jobdesks")
-        .select("*, profiles(full_name, avatar_url, phone_number), divisions(code,name), prokers(name)")
+        .select("*, profiles(full_name, avatar_url, phone_number), divisions(code,name), prokers(id,name)")
         .order("created_at", { ascending: false });
       return data ?? [];
     },
   });
 
-  const review = useMutation({
-    mutationFn: async ({
-      id,
-      status,
-      note,
-    }: {
-      id: string;
-      status: "disetujui" | "ditolak";
-      note?: string;
-    }) => {
-      const { error } = await supabase
-        .from("jobdesks")
-        .update({
-          status,
-          review_note: note ?? null,
-          reviewed_at: new Date().toISOString(),
-          reviewed_by: user!.userId,
-        })
-        .eq("id", id);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      toast.success("Status diperbarui");
-      qc.invalidateQueries({ queryKey: ["jobdesks"] });
-    },
-    onError: (e: Error) => toast.error(e.message),
-  });
+  const prokerOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    (jobs ?? []).forEach((j: any) => {
+      if (j.prokers?.id && j.prokers?.name) map.set(j.prokers.id, j.prokers.name);
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [jobs]);
+
+  const filteredJobs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (jobs ?? []).filter((j: any) => {
+      if (scopeFilter === "mine" && j.profile_id !== user?.userId) return false;
+      if (statusFilter === "selesai" && !isJobdeskDone(j.status)) return false;
+      if (statusFilter === "belum" && isJobdeskDone(j.status)) return false;
+      if (prokerFilter === "none" && j.proker_id) return false;
+      if (prokerFilter !== "all" && prokerFilter !== "none" && j.proker_id !== prokerFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        j.title?.toLowerCase().includes(q) ||
+        j.description?.toLowerCase().includes(q) ||
+        j.profiles?.full_name?.toLowerCase().includes(q) ||
+        j.prokers?.name?.toLowerCase().includes(q) ||
+        j.seksi_name?.toLowerCase().includes(q)
+      );
+    });
+  }, [jobs, search, statusFilter, prokerFilter, scopeFilter, user?.userId]);
 
   const deleteJobdeskMut = useMutation({
     mutationFn: async (id: string) => {
@@ -100,6 +110,8 @@ function JobdeskPage() {
     onSuccess: () => {
       toast.success("Jobdesk berhasil dihapus");
       qc.invalidateQueries({ queryKey: ["jobdesks"] });
+      qc.invalidateQueries({ queryKey: ["kpi"] });
+      qc.invalidateQueries({ queryKey: ["myPendingJobdesks"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -131,11 +143,67 @@ function JobdeskPage() {
         )}
       </div>
 
+      <Card>
+        <CardContent className="p-4">
+          <div className="flex flex-col gap-3 md:flex-row md:items-center">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+              <Input
+                className="pl-9"
+                placeholder="Cari judul tugas, nama anggota, proker, atau seksi..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            {canManage && (
+              <Select
+                value={scopeFilter}
+                onValueChange={(v) => setScopeFilter(v as "all" | "mine")}
+              >
+                <SelectTrigger className="w-full md:w-40">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Semua Anggota</SelectItem>
+                  <SelectItem value="mine">Tugas Saya</SelectItem>
+                </SelectContent>
+              </Select>
+            )}
+            <Select
+              value={statusFilter}
+              onValueChange={(v) => setStatusFilter(v as "all" | "selesai" | "belum")}
+            >
+              <SelectTrigger className="w-full md:w-40">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua Status</SelectItem>
+                <SelectItem value="belum">Belum Selesai</SelectItem>
+                <SelectItem value="selesai">Selesai</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={prokerFilter} onValueChange={setProkerFilter}>
+              <SelectTrigger className="w-full md:w-48">
+                <SelectValue placeholder="Semua Proker" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua Proker</SelectItem>
+                <SelectItem value="none">Jobdesk Divisi (Non-Proker)</SelectItem>
+                {prokerOptions.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="grid gap-3">
-        {(jobs ?? []).map((j: any) => {
-          const canReviewThis = canReview && j.status === "diajukan" && j.profile_id !== user?.userId && 
-            (isHrOrBph || j.division_id === user?.profile?.division_id);
-          const canManageThis = canReview && (isHrOrBph || j.division_id === user?.profile?.division_id);
+        {filteredJobs.map((j: any) => {
+          const canManageThis =
+            canManage && (isHrOrBph || j.division_id === user?.profile?.division_id);
 
           return (
           <Card key={j.id}>
@@ -214,10 +282,12 @@ function JobdeskPage() {
           </Card>
           );
         })}
-        {(jobs ?? []).length === 0 && (
+        {filteredJobs.length === 0 && (
           <Card>
             <CardContent className="p-8 text-center text-sm text-muted-foreground">
-              Belum ada jobdesk.
+              {(jobs ?? []).length === 0
+                ? "Belum ada jobdesk."
+                : "Tidak ada jobdesk yang cocok dengan filter."}
             </CardContent>
           </Card>
         )}
@@ -274,13 +344,14 @@ function UploadDialog({ userId, divisionId }: { userId: string; divisionId: stri
       deadline: deadline || null,
       file_url: fileUrl,
       file_name: fileName,
+      status: fileUrl ? "disetujui" : "ditugaskan",
     });
     setLoading(false);
     if (error) {
       toast.error(error.message);
       return;
     }
-    toast.success("Jobdesk diunggah");
+    toast.success(fileUrl ? "Jobdesk dan bukti diunggah" : "Jobdesk ditambahkan");
     setOpen(false);
     setTitle("");
     setDesc("");
@@ -289,6 +360,8 @@ function UploadDialog({ userId, divisionId }: { userId: string; divisionId: stri
     setProkerId("");
     setFile(null);
     qc.invalidateQueries({ queryKey: ["jobdesks"] });
+    qc.invalidateQueries({ queryKey: ["kpi"] });
+    qc.invalidateQueries({ queryKey: ["myPendingJobdesks"] });
   }
 
   return (
@@ -399,6 +472,8 @@ function UploadProofDialog({ userId, jobdeskId, hasFile }: { userId: string; job
     setFile(null);
     qc.invalidateQueries({ queryKey: ["jobdesks"] });
     qc.invalidateQueries({ queryKey: ["seksi_jobdesks"] });
+    qc.invalidateQueries({ queryKey: ["kpi"] });
+    qc.invalidateQueries({ queryKey: ["myPendingJobdesks"] });
   }
 
   return (

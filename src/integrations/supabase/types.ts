@@ -12,6 +12,7 @@ export type Database = {
         Row: {
           id: string;
           meeting_id: string;
+          note: string | null;
           profile_id: string;
           status: Database["public"]["Enums"]["attendance_status"];
           tap_time: string;
@@ -19,6 +20,7 @@ export type Database = {
         Insert: {
           id?: string;
           meeting_id: string;
+          note?: string | null;
           profile_id: string;
           status?: Database["public"]["Enums"]["attendance_status"];
           tap_time?: string;
@@ -26,6 +28,7 @@ export type Database = {
         Update: {
           id?: string;
           meeting_id?: string;
+          note?: string | null;
           profile_id?: string;
           status?: Database["public"]["Enums"]["attendance_status"];
           tap_time?: string;
@@ -420,6 +423,10 @@ export type Database = {
         Args: { _id_kartu: string; _meeting_id: string };
         Returns: Json;
       };
+      record_manual_attendance: {
+        Args: { _meeting_id: string; _note?: string | null; _profile_id: string; _status: string };
+        Returns: Json;
+      };
       register_card: {
         Args: { _id_kartu: string; _profile_id: string };
         Returns: Json;
@@ -427,7 +434,7 @@ export type Database = {
     };
     Enums: {
       app_role: "bph" | "hr_admin" | "kadiv" | "anggota";
-      attendance_status: "hadir" | "telat";
+      attendance_status: "hadir" | "telat" | "izin" | "sakit";
       jobdesk_status: "ditugaskan" | "diajukan" | "disetujui" | "ditolak";
       profile_status: "pending" | "aktif";
       proker_status: "perencanaan" | "rapat_1" | "rapat_2" | "rapat_3" | "pelaksanaan" | "selesai";
@@ -554,7 +561,7 @@ export const Constants = {
   public: {
     Enums: {
       app_role: ["bph", "hr_admin", "kadiv", "anggota"],
-      attendance_status: ["hadir", "telat"],
+      attendance_status: ["hadir", "telat", "izin", "sakit"],
       jobdesk_status: ["ditugaskan", "diajukan", "disetujui", "ditolak"],
       profile_status: ["pending", "aktif"],
       proker_status: ["perencanaan", "rapat_1", "rapat_2", "rapat_3", "pelaksanaan", "selesai"],
