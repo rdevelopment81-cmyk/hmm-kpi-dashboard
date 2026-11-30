@@ -28,6 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { STATUS_MAP } from "@/routes/_authenticated/prokers";
+import { formatWhatsAppPhone } from "@/lib/kpi-utils";
 import {
   ArrowLeft,
   CalendarDays,
@@ -1073,9 +1074,8 @@ function SeksiDetailDialog({
                                 className="h-6 text-[10px] px-2 ml-2 bg-green-500/10 text-green-700 hover:bg-green-500/20 hover:text-green-800 border-green-500/20 disabled:opacity-50"
                                 onClick={() => {
                                   const msg = `Halo ${j.profiles?.full_name}, kamu mendapat tugas baru di *${prokerName || 'Proker'}*:\n\n*${j.title}*\nWaktu: ${j.timing || '-'}\nTenggat Waktu: ${j.deadline || '-'}\n\nSilakan cek website untuk detailnya ya!`;
-                                  let phone = j.profiles?.phone_number;
+                                  const phone = formatWhatsAppPhone(j.profiles?.phone_number);
                                   if (phone) {
-                                    if (phone.startsWith("0")) phone = "62" + phone.slice(1);
                                     window.open(`https://wa.me/${phone}?text=${encodeURIComponent(msg)}`, '_blank');
                                   }
                                 }}

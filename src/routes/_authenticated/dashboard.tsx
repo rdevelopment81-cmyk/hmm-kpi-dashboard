@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { STATUS_MAP } from "@/routes/_authenticated/prokers";
+import { getJakartaToday } from "@/lib/kpi-utils";
+import { fetchAllKpiMap } from "@/lib/kpi-queries";
 
 export const Route = createFileRoute("/_authenticated/dashboard")({
   component: Dashboard,
@@ -173,16 +175,9 @@ function MyDivisionCard({ user }: { user: any }) {
         .order("full_name");
       if (error) throw error;
 
-      const scores = await Promise.all(
-        (members ?? []).map(async (m: { id: string }) => {
-          try {
-            const { data } = await supabase.rpc("calculate_kpi", { _profile_id: m.id });
-            return (data as any)?.kpi_score ?? 0;
-          } catch {
-            return 0;
-          }
-        }),
-      );
+      const ids = (members ?? []).map((m: { id: string }) => m.id);
+      const { map } = await fetchAllKpiMap(ids);
+      const scores = ids.map((id) => Number(map[id]?.kpi_score ?? 0));
 
       const sum = scores.reduce((acc, curr) => acc + curr, 0);
       const avg = scores.length > 0 ? Math.round(sum / scores.length) : 0;
@@ -440,9 +435,7 @@ function MyUpcomingMeetings({
     queryKey: ["myUpcomingMeetings", userId, divisionId],
     queryFn: async () => {
       try {
-        const todayJakarta = new Date().toLocaleDateString("en-CA", {
-          timeZone: "Asia/Jakarta",
-        });
+        const todayJakarta = getJakartaToday();
 
         const { data: assignRows } = await supabase
           .from("proker_assignments")
@@ -555,13 +548,12 @@ function DivisionOverview({ isStaff }: { isStaff: boolean }) {
     queryFn: async () => {
       const { data: profiles } = await supabase.from("profiles").select("id, division_id");
       if (!profiles) return [] as Array<{ division_id: string | null; score: number }>;
-      const results = await Promise.all(
-        profiles.map(async (p: { id: string; division_id: string | null }) => {
-          const { data } = await supabase.rpc("calculate_kpi", { _profile_id: p.id });
-          return { division_id: p.division_id, score: (data as { kpi_score?: number })?.kpi_score ?? 0 };
-        }),
-      );
-      return results;
+      const ids = profiles.map((p: { id: string }) => p.id);
+      const { map } = await fetchAllKpiMap(ids);
+      return profiles.map((p: { id: string; division_id: string | null }) => ({
+        division_id: p.division_id,
+        score: Number(map[p.id]?.kpi_score ?? 0),
+      }));
     },
     enabled: true,
   });

@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/use-current-user";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -22,42 +22,37 @@ import {
   TrendingUp,
   CheckCircle2,
   AlertTriangle,
-  AlertOctagon,
   Users,
+  CalendarRange,
 } from "lucide-react";
+import {
+  getJakartaToday,
+  getKesimpulan,
+  getPeriodDateRange,
+  summarizeKpiRows,
+  type PeriodPreset,
+} from "@/lib/kpi-utils";
+import { fetchAllKpiMap } from "@/lib/kpi-queries";
+import { toast } from "sonner";
 
 export const Route = createFileRoute("/_authenticated/rekap")({
   component: RekapPage,
   head: () => ({ meta: [{ title: "Rekap KPI — HMM FEB UNPAK" }] }),
 });
 
-function getKesimpulan(score: number): { label: string; className: string } {
-  if (score >= 70) {
-    return {
-      label: "Hijau",
-      className:
-        "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800",
-    };
-  } else if (score >= 40) {
-    return {
-      label: "Kuning",
-      className:
-        "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-800",
-    };
-  } else {
-    return {
-      label: "Merah",
-      className:
-        "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-800",
-    };
-  }
-}
-
 function RekapPage() {
   const { data: user } = useCurrentUser();
   const [divisionId, setDivisionId] = useState<string>("all");
   const [search, setSearch] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [periodPreset, setPeriodPreset] = useState<PeriodPreset>("all");
+  const [customFrom, setCustomFrom] = useState<string>("");
+  const [customTo, setCustomTo] = useState<string>(getJakartaToday());
+
+  const periodRange = useMemo(
+    () => getPeriodDateRange(periodPreset, getJakartaToday(), customFrom, customTo),
+    [periodPreset, customFrom, customTo],
+  );
 
   const { data: divisions } = useQuery({
     queryKey: ["divisions"],
@@ -71,17 +66,19 @@ function RekapPage() {
       [],
   });
 
-  const { data: kpiMap } = useQuery({
-    queryKey: ["all-kpi", (profiles ?? []).length],
+  const { data: kpiMap, isFetching: isFetchingKpi } = useQuery({
+    queryKey: ["all-kpi", periodRange.fromDate, periodRange.toDate, (profiles ?? []).length],
     enabled: !!profiles,
     queryFn: async () => {
-      const map: Record<string, any> = {};
-      await Promise.all(
-        (profiles ?? []).map(async (p: any) => {
-          const { data } = await supabase.rpc("calculate_kpi", { _profile_id: p.id });
-          map[p.id] = data as any;
-        }),
+      const ids = (profiles ?? []).map((p: any) => p.id);
+      const { map, usedBatch } = await fetchAllKpiMap(
+        ids,
+        periodRange.fromDate,
+        periodRange.toDate,
       );
+      if (!usedBatch && (periodRange.fromDate || periodRange.toDate)) {
+        toast.error("Filter periode membutuhkan migrasi SQL calculate_all_kpi di Supabase");
+      }
       return map;
     },
   });
@@ -95,22 +92,10 @@ function RekapPage() {
 
   // Statistik Ringkasan Keseluruhan / Berdasarkan Divisi terpilih
   const summaryStats = useMemo(() => {
-    const list = allEvaluatedRows.filter(
-      (p: any) => divisionId === "all" || p.division_id === divisionId,
-    );
-    const total = list.length;
-    if (total === 0) {
-      return { total: 0, avg: 0, hijau: 0, kuning: 0, merah: 0 };
-    }
-    const sumScore = list.reduce((acc, curr) => acc + (curr.kpi?.kpi_score ?? 0), 0);
-    const avg = Number((sumScore / total).toFixed(1));
-    const hijau = list.filter((p) => (p.kpi?.kpi_score ?? 0) >= 70).length;
-    const kuning = list.filter(
-      (p) => (p.kpi?.kpi_score ?? 0) >= 40 && (p.kpi?.kpi_score ?? 0) < 70,
-    ).length;
-    const merah = list.filter((p) => (p.kpi?.kpi_score ?? 0) < 40).length;
-
-    return { total, avg, hijau, kuning, merah };
+    const scores = allEvaluatedRows
+      .filter((p: any) => divisionId === "all" || p.division_id === divisionId)
+      .map((p: any) => Number(p.kpi?.kpi_score ?? 0));
+    return summarizeKpiRows(scores);
   }, [allEvaluatedRows, divisionId]);
 
   // Baris setelah difilter divisi, pencarian teks, dan filter status kesimpulan
@@ -160,7 +145,10 @@ function RekapPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `rekap-kpi-hmm-feb-unpak-${new Date().toISOString().slice(0, 10)}.csv`;
+    const periodTag = periodRange.fromDate || periodRange.toDate
+      ? `${periodRange.fromDate ?? "awal"}-sd-${periodRange.toDate ?? "akhir"}`
+      : "semua-periode";
+    a.download = `rekap-kpi-hmm-feb-unpak-${periodTag}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }
@@ -191,7 +179,8 @@ function RekapPage() {
               FAKULTAS EKONOMI DAN BISNIS — UNIVERSITAS PAKUAN
             </h3>
             <p className="text-xs text-gray-500">
-              Laporan Evaluasi & Rekapitulasi Key Performance Indicator (KPI) Pengurus Periode 2026
+              Laporan Evaluasi & Rekapitulasi Key Performance Indicator (KPI) ·{" "}
+              {periodRange.label}
             </p>
           </div>
         </div>
@@ -278,7 +267,7 @@ function RekapPage() {
 
       {/* Toolbar Pencarian & Filter */}
       <Card className="print:hidden">
-        <CardContent className="p-4">
+        <CardContent className="p-4 space-y-3">
           <div className="flex flex-col gap-3 md:flex-row md:items-center">
             {/* Search Input */}
             <div className="relative flex-1">
@@ -291,9 +280,28 @@ function RekapPage() {
               />
             </div>
 
+            {/* Filter Periode KPI */}
+            <Select
+              value={periodPreset}
+              onValueChange={(v) => setPeriodPreset(v as PeriodPreset)}
+            >
+              <SelectTrigger className="w-full md:w-48">
+                <CalendarRange className="mr-2 h-4 w-4 text-muted-foreground shrink-0" />
+                <SelectValue placeholder="Pilih Periode" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Semua Periode</SelectItem>
+                <SelectItem value="month">Bulan Ini</SelectItem>
+                <SelectItem value="3m">3 Bulan Terakhir</SelectItem>
+                <SelectItem value="6m">6 Bulan Terakhir</SelectItem>
+                <SelectItem value="1y">1 Tahun / Periode</SelectItem>
+                <SelectItem value="custom">Rentang Tanggal Custom</SelectItem>
+              </SelectContent>
+            </Select>
+
             {/* Filter Divisi */}
             <Select value={divisionId} onValueChange={setDivisionId}>
-              <SelectTrigger className="w-full md:w-56">
+              <SelectTrigger className="w-full md:w-48">
                 <SelectValue placeholder="Pilih Divisi" />
               </SelectTrigger>
               <SelectContent>
@@ -319,6 +327,35 @@ function RekapPage() {
               </SelectContent>
             </Select>
           </div>
+
+          {periodPreset === "custom" ? (
+            <div className="flex flex-col sm:flex-row sm:items-center gap-3 pt-1 border-t">
+              <span className="text-xs font-medium text-muted-foreground">Rentang Evaluasi:</span>
+              <div className="flex items-center gap-2">
+                <Input
+                  type="date"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  className="w-40 h-8 text-xs"
+                />
+                <span className="text-xs text-muted-foreground">s/d</span>
+                <Input
+                  type="date"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  className="w-40 h-8 text-xs"
+                />
+              </div>
+              {isFetchingKpi && (
+                <span className="text-xs text-muted-foreground">Menghitung ulang...</span>
+              )}
+            </div>
+          ) : (
+            <div className="flex items-center justify-between text-xs text-muted-foreground pt-1 border-t">
+              <span>Periode aktif: <b>{periodRange.label}</b></span>
+              {isFetchingKpi && <span>Menghitung ulang...</span>}
+            </div>
+          )}
         </CardContent>
       </Card>
 

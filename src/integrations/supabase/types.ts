@@ -401,6 +401,19 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      calculate_all_kpi: {
+        Args: { _from_date?: string | null; _to_date?: string | null };
+        Returns: {
+          approved_jobs: number;
+          attendance_pct: number;
+          attended: number;
+          jobdesk_pct: number;
+          kpi_score: number;
+          profile_id: string;
+          total_jobs: number;
+          total_meetings: number;
+        }[];
+      };
       calculate_kpi: { Args: { _profile_id: string }; Returns: Json };
       delete_member_account: { Args: { _target_user_id: string }; Returns: Json };
       get_kadiv_division: { Args: { _user_id: string }; Returns: string };
