@@ -73,7 +73,10 @@ function Dashboard() {
 
           <div className="grid gap-6 md:grid-cols-2">
             <MyPendingJobdesks userId={user.userId} />
-            <MyUpcomingMeetings divisionId={user.profile?.division_id ?? null} />
+            <MyUpcomingMeetings
+              userId={user.userId}
+              divisionId={user.profile?.division_id ?? null}
+            />
           </div>
         </div>
       )}
@@ -426,25 +429,44 @@ function MyPendingJobdesks({ userId }: { userId: string }) {
 /* ========================================================
    KOMPONEN KHUSUS ANGGOTA: 3. Widget "Kegiatan & Rapat Terdekat"
 ======================================================== */
-function MyUpcomingMeetings({ divisionId }: { divisionId: string | null }) {
+function MyUpcomingMeetings({
+  userId,
+  divisionId,
+}: {
+  userId: string;
+  divisionId: string | null;
+}) {
   const { data: meetings, isLoading } = useQuery({
-    queryKey: ["myUpcomingMeetings", divisionId],
+    queryKey: ["myUpcomingMeetings", userId, divisionId],
     queryFn: async () => {
       try {
-        let query = supabase
+        const todayJakarta = new Date().toLocaleDateString("en-CA", {
+          timeZone: "Asia/Jakarta",
+        });
+
+        const { data: assignRows } = await supabase
+          .from("proker_assignments")
+          .select("proker_id")
+          .eq("profile_id", userId);
+        const prokerIds = Array.from(
+          new Set((assignRows ?? []).map((r: { proker_id: string }) => r.proker_id).filter(Boolean)),
+        );
+
+        const orFilters = ["division_id.is.null"];
+        if (divisionId) orFilters.push(`division_id.eq.${divisionId}`);
+        if (prokerIds.length > 0) orFilters.push(`proker_id.in.(${prokerIds.join(",")})`);
+
+        const { data, error } = await supabase
           .from("meetings")
           .select(
             "id, title, meeting_date, start_time, meeting_type, divisions(name, code), prokers(name)",
           )
-          .order("meeting_date", { ascending: false })
+          .gte("meeting_date", todayJakarta)
+          .or(orFilters.join(","))
+          .order("meeting_date", { ascending: true })
+          .order("start_time", { ascending: true })
           .limit(4);
 
-        if (divisionId) {
-          query = query.or(`division_id.is.null,division_id.eq.${divisionId}`);
-        } else {
-          query = query.is("division_id", null);
-        }
-        const { data, error } = await query;
         if (error) {
           console.warn("Error fetching meetings:", error);
           return [];

@@ -25,7 +25,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Plus, Trash2, FolderKanban, Users, CalendarDays, ArrowRight } from "lucide-react";
+import { Plus, Trash2, FolderKanban, Users, ArrowRight, Pencil } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/prokers")({
   component: ProkersPage,
@@ -59,9 +59,20 @@ export const STATUS_MAP: Record<string, { label: string; className: string }> = 
   },
 };
 
+interface ProkerCardItem {
+  id: string;
+  status: string;
+  name: string;
+  description: string | null;
+  division_id: string | null;
+  divisions: { code: string } | null;
+  proker_assignments: Array<{ count: number }>;
+}
+
 function ProkersPage() {
   const { data: user } = useCurrentUser();
   const qc = useQueryClient();
+  const [editingProker, setEditingProker] = useState<ProkerCardItem | null>(null);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isDetail = pathname.length > "/prokers/".length && pathname.startsWith("/prokers/");
 
@@ -109,7 +120,7 @@ function ProkersPage() {
           </p>
         </div>
         {canCreate && (
-          <CreateProkerDialog
+          <ProkerFormDialog
             userId={user.userId}
             userRoles={user.roles}
             defaultDivisionId={isKadiv ? (user.profile?.division_id ?? null) : null}
@@ -184,17 +195,32 @@ function ProkersPage() {
                   </Link>
 
                   {canManageThis && (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        if (confirm(`Hapus proker "${p.name}"?`)) del.mutate(p.id);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        title="Edit proker"
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-primary"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          setEditingProker(p);
+                        }}
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        title="Hapus proker"
+                        className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          if (confirm(`Hapus proker "${p.name}"?`)) del.mutate(p.id);
+                        }}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
                   )}
                 </div>
               </Card>
@@ -202,23 +228,41 @@ function ProkersPage() {
           })}
         </div>
       )}
+
+      {editingProker && (
+        <ProkerFormDialog
+          userId={user.userId}
+          userRoles={user.roles}
+          defaultDivisionId={editingProker.division_id}
+          initialData={editingProker}
+          onClose={() => setEditingProker(null)}
+        />
+      )}
     </div>
   );
 }
 
-function CreateProkerDialog({
+function ProkerFormDialog({
   userId,
   userRoles,
   defaultDivisionId,
+  initialData,
+  onClose,
 }: {
   userId: string;
   userRoles: string[];
   defaultDivisionId: string | null;
+  initialData?: ProkerCardItem;
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [divisionId, setDivisionId] = useState<string>(defaultDivisionId ?? "");
+  const isEdit = !!initialData;
+  const [open, setOpen] = useState(isEdit);
+  const [name, setName] = useState(initialData?.name ?? "");
+  const [description, setDescription] = useState(initialData?.description ?? "");
+  const [divisionId, setDivisionId] = useState<string>(
+    initialData ? (initialData.division_id ?? "none") : (defaultDivisionId ?? ""),
+  );
+  const [status, setStatus] = useState<string>(initialData?.status ?? "perencanaan");
   const qc = useQueryClient();
 
   const isBphOrHr = userRoles.some((r) => r === "hr_admin" || r === "bph");
@@ -228,44 +272,60 @@ function CreateProkerDialog({
     queryFn: async () => (await supabase.from("divisions").select("*").order("name")).data ?? [],
   });
 
-  const createMut = useMutation({
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen && onClose) onClose();
+  }
+
+  const saveMut = useMutation({
     mutationFn: async () => {
       if (!name.trim()) throw new Error("Nama proker wajib diisi");
-      const { error } = await supabase.from("prokers").insert({
+      const targetDivisionId = divisionId === "none" || !divisionId ? null : divisionId;
+      const payload = {
         name: name.trim(),
         description: description.trim() || null,
-        division_id: divisionId || null,
-        created_by: userId,
-        status: "perencanaan",
-      });
+        division_id: targetDivisionId,
+        status: status as any,
+      };
+      const { error } = isEdit
+        ? await supabase.from("prokers").update(payload).eq("id", initialData!.id)
+        : await supabase.from("prokers").insert({ ...payload, created_by: userId });
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Program kerja berhasil dibuat");
-      setOpen(false);
-      setName("");
-      setDescription("");
+      toast.success(isEdit ? "Program kerja diperbarui" : "Program kerja berhasil dibuat");
+      handleOpenChange(false);
+      if (!isEdit) {
+        setName("");
+        setDescription("");
+      }
       qc.invalidateQueries({ queryKey: ["prokers"] });
+      qc.invalidateQueries({ queryKey: ["proker"] });
+      qc.invalidateQueries({ queryKey: ["prokerCounts"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className="gap-2">
-          <Plus className="h-4 w-4" />
-          Proker Baru
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {!isEdit && (
+        <DialogTrigger asChild>
+          <Button className="gap-2">
+            <Plus className="h-4 w-4" />
+            Proker Baru
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Tambah Program Kerja (Proker)</DialogTitle>
+          <DialogTitle>
+            {isEdit ? "Edit Program Kerja (Proker)" : "Tambah Program Kerja (Proker)"}
+          </DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            createMut.mutate();
+            saveMut.mutate();
           }}
           className="space-y-4 pt-2"
         >
@@ -288,6 +348,7 @@ function CreateProkerDialog({
                   <SelectValue placeholder="Pilih Divisi" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value="none">Lintas / Semua Divisi</SelectItem>
                   {(divisions ?? []).map((d: { id: string; name: string; code: string }) => (
                     <SelectItem key={d.id} value={d.id}>
                       {d.name} ({d.code})
@@ -306,6 +367,24 @@ function CreateProkerDialog({
             )}
           </div>
 
+          {isEdit && (
+            <div className="space-y-1.5">
+              <Label htmlFor="proker-status">Status Proker</Label>
+              <Select value={status} onValueChange={setStatus}>
+                <SelectTrigger id="proker-status">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(STATUS_MAP).map(([key, item]) => (
+                    <SelectItem key={key} value={key}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             <Label htmlFor="proker-desc">Deskripsi</Label>
             <Textarea
@@ -318,11 +397,15 @@ function CreateProkerDialog({
           </div>
 
           <DialogFooter className="pt-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
               Batal
             </Button>
-            <Button type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? "Menyimpan..." : "Simpan Proker"}
+            <Button type="submit" disabled={saveMut.isPending}>
+              {saveMut.isPending
+                ? "Menyimpan..."
+                : isEdit
+                  ? "Simpan Perubahan"
+                  : "Simpan Proker"}
             </Button>
           </DialogFooter>
         </form>

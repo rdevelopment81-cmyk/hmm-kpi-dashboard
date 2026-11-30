@@ -25,7 +25,7 @@ import {
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { Plus, Trash2, Calendar, Users, FolderKanban } from "lucide-react";
+import { Plus, Trash2, Calendar, Users, FolderKanban, Pencil } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/meetings")({
   component: MeetingsPage,
@@ -50,6 +50,7 @@ function MeetingsPage() {
   const { data: user } = useCurrentUser();
   const qc = useQueryClient();
   const [selectedMeeting, setSelectedMeeting] = useState<Meeting | null>(null);
+  const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
 
   const { data: meetings } = useQuery({
     queryKey: ["meetings"],
@@ -88,7 +89,7 @@ function MeetingsPage() {
           </p>
         </div>
         {canCreate && (
-          <CreateMeetingDialog
+          <MeetingFormDialog
             userId={user.userId}
             userRoles={user.roles}
             defaultDivisionId={
@@ -145,7 +146,24 @@ function MeetingsPage() {
                     Hadir: <b>{m.attendance?.[0]?.count ?? 0}</b>
                   </Button>
                   {canManageThis && (
-                    <Button variant="ghost" size="sm" onClick={() => del.mutate(m.id)}>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      title="Edit rapat"
+                      onClick={() => setEditingMeeting(m)}
+                    >
+                      <Pencil className="h-4 w-4 text-muted-foreground hover:text-primary" />
+                    </Button>
+                  )}
+                  {canManageThis && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      title="Hapus rapat"
+                      onClick={() => {
+                        if (confirm(`Hapus rapat "${m.title}"?`)) del.mutate(m.id);
+                      }}
+                    >
                       <Trash2 className="h-4 w-4 text-destructive" />
                     </Button>
                   )}
@@ -165,6 +183,15 @@ function MeetingsPage() {
 
       {selectedMeeting && (
         <AttendanceDialog meeting={selectedMeeting} onClose={() => setSelectedMeeting(null)} />
+      )}
+      {editingMeeting && (
+        <MeetingFormDialog
+          userId={user.userId}
+          userRoles={user.roles}
+          defaultDivisionId={editingMeeting.division_id}
+          initialData={editingMeeting}
+          onClose={() => setEditingMeeting(null)}
+        />
       )}
     </div>
   );
@@ -292,25 +319,35 @@ function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () 
   );
 }
 
-function CreateMeetingDialog({
+function MeetingFormDialog({
   userId,
   userRoles,
   defaultDivisionId,
+  initialData,
+  onClose,
 }: {
   userId: string;
   userRoles: string[];
   defaultDivisionId: string | null;
+  initialData?: Meeting;
+  onClose?: () => void;
 }) {
   const qc = useQueryClient();
   const isHr = userRoles.includes("hr_admin");
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [time, setTime] = useState("19:00");
-  const [grace, setGrace] = useState(15);
-  const [divisionId, setDivisionId] = useState<string>(defaultDivisionId ?? "");
-  const [prokerId, setProkerId] = useState<string>("none");
-  const [meetingType, setMeetingType] = useState<string>("umum");
+  const isEdit = !!initialData;
+  const [open, setOpen] = useState(isEdit);
+  const [title, setTitle] = useState(initialData?.title ?? "");
+  const [date, setDate] = useState(
+    initialData?.meeting_date ?? new Date().toISOString().slice(0, 10),
+  );
+  const [time, setTime] = useState(initialData?.start_time?.slice(0, 5) ?? "19:00");
+  const [grace, setGrace] = useState(initialData?.grace_minutes ?? 15);
+  const [divisionId, setDivisionId] = useState<string>(
+    initialData ? (initialData.division_id ?? "none") : (defaultDivisionId ?? "none"),
+  );
+  const [prokerId, setProkerId] = useState<string>(initialData?.proker_id ?? "none");
+  const [meetingType, setMeetingType] = useState<string>(initialData?.meeting_type ?? "umum");
+  const [saving, setSaving] = useState(false);
 
   const { data: divisions } = useQuery({
     queryKey: ["divisions"],
@@ -323,44 +360,63 @@ function CreateMeetingDialog({
       (await supabase.from("prokers").select("id, name, division_id").order("name")).data ?? [],
   });
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen && onClose) onClose();
+  }
+
   async function submit() {
-    if (!title) {
+    if (!title.trim()) {
       toast.error("Judul wajib diisi");
       return;
     }
     const selectedProkerId = prokerId === "none" ? null : prokerId;
-    const { error } = await supabase.from("meetings").insert({
-      title,
+    const selectedDivisionId = divisionId === "none" || !divisionId ? null : divisionId;
+    const payload = {
+      title: title.trim(),
       meeting_date: date,
       start_time: time,
       grace_minutes: grace,
-      division_id: divisionId || null,
+      division_id: selectedDivisionId,
       proker_id: selectedProkerId,
-      meeting_type: meetingType,
-      created_by: userId,
-    });
+      meeting_type: selectedProkerId ? meetingType : "umum",
+    };
+
+    setSaving(true);
+    const { error } = isEdit
+      ? await supabase.from("meetings").update(payload).eq("id", initialData!.id)
+      : await supabase.from("meetings").insert({ ...payload, created_by: userId });
+    setSaving(false);
+
     if (error) {
       toast.error(error.message);
       return;
     }
-    toast.success("Rapat berhasil dibuat");
-    setOpen(false);
-    setTitle("");
-    setProkerId("none");
-    setMeetingType("umum");
+    toast.success(isEdit ? "Rapat berhasil diperbarui" : "Rapat berhasil dibuat");
+    handleOpenChange(false);
+    if (!isEdit) {
+      setTitle("");
+      setProkerId("none");
+      setMeetingType("umum");
+    }
     qc.invalidateQueries({ queryKey: ["meetings"] });
+    qc.invalidateQueries({ queryKey: ["meetings-active-list"] });
+    qc.invalidateQueries({ queryKey: ["myUpcomingMeetings"] });
+    qc.invalidateQueries({ queryKey: ["proker_meetings"] });
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>
-          <Plus className="mr-1 h-4 w-4" /> Kegiatan baru
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {!isEdit && (
+        <DialogTrigger asChild>
+          <Button>
+            <Plus className="mr-1 h-4 w-4" /> Kegiatan baru
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Buat Rapat / Kegiatan</DialogTitle>
+          <DialogTitle>{isEdit ? "Edit Rapat / Kegiatan" : "Buat Rapat / Kegiatan"}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div>
@@ -421,8 +477,9 @@ function CreateMeetingDialog({
                 <SelectValue placeholder="Umum (semua divisi)" />
               </SelectTrigger>
               <SelectContent>
+                {isHr && <SelectItem value="none">Umum (semua divisi)</SelectItem>}
                 {(divisions ?? [])
-                  .filter((d: any) => isHr || d.id === defaultDivisionId)
+                  .filter((d: any) => isHr || d.id === (initialData?.division_id ?? defaultDivisionId))
                   .map((d: any) => (
                     <SelectItem key={d.id} value={d.id}>
                       {d.name}
@@ -433,7 +490,12 @@ function CreateMeetingDialog({
           </div>
         </div>
         <DialogFooter>
-          <Button onClick={submit}>Simpan</Button>
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+            Batal
+          </Button>
+          <Button onClick={submit} disabled={saving}>
+            {saving ? "Menyimpan..." : isEdit ? "Simpan Perubahan" : "Simpan"}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

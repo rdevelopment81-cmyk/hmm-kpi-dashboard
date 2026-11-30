@@ -117,14 +117,24 @@ function AnggotaPage() {
 
   const deleteProfile = useMutation({
     mutationFn: async (id: string) => {
-      const { error: roleErr } = await supabase.from("user_roles").delete().eq("user_id", id);
-      if (roleErr) console.warn(roleErr);
-      const { error } = await supabase.from("profiles").delete().eq("id", id);
+      const { data, error } = await supabase.rpc("delete_member_account", {
+        _target_user_id: id,
+      });
       if (error) throw error;
+      const res = data as { ok?: boolean; error?: string; auth_deleted?: boolean } | null;
+      if (!res?.ok) throw new Error(res?.error || "Gagal menghapus akun anggota");
+      return res;
     },
-    onSuccess: () => {
-      toast.success("Anggota berhasil dihapus");
+    onSuccess: (res) => {
+      toast.success(
+        res?.auth_deleted
+          ? "Akun anggota dan data terkait berhasil dihapus permanen"
+          : "Profil anggota dihapus (akun auth tidak terhapus karena batas hak akses DB)",
+      );
       qc.invalidateQueries({ queryKey: ["profiles-list"] });
+      qc.invalidateQueries({ queryKey: ["all-profiles"] });
+      qc.invalidateQueries({ queryKey: ["absensi-members-list"] });
+      qc.invalidateQueries({ queryKey: ["divRecap"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });

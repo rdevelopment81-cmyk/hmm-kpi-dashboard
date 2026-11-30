@@ -25,7 +25,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { toast } from "sonner";
-import { Plus, FileText, Download, Upload, Trash2, Search } from "lucide-react";
+import { Plus, FileText, Download, Upload, Trash2, Search, Pencil } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/jobdesk")({
   component: JobdeskPage,
@@ -57,6 +57,7 @@ function JobdeskPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "selesai" | "belum">("all");
   const [prokerFilter, setProkerFilter] = useState<string>("all");
   const [scopeFilter, setScopeFilter] = useState<"all" | "mine">("all");
+  const [editingJobdesk, setEditingJobdesk] = useState<any | null>(null);
 
   const isHrOrBph = user?.roles.some((r) => r === "hr_admin" || r === "bph");
   const isKadiv = user?.roles.includes("kadiv");
@@ -139,7 +140,7 @@ function JobdeskPage() {
           </p>
         </div>
         {user && (
-          <UploadDialog userId={user.userId} divisionId={user.profile?.division_id ?? null} />
+          <JobdeskFormDialog userId={user.userId} divisionId={user.profile?.division_id ?? null} />
         )}
       </div>
 
@@ -237,10 +238,22 @@ function JobdeskPage() {
                       Beri Tahu via WA
                     </Button>
                   )}
+                  {(canManageThis || j.profile_id === user?.userId) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      title="Edit jobdesk"
+                      className="h-6 w-6 p-0 ml-1 text-muted-foreground hover:text-primary"
+                      onClick={() => setEditingJobdesk(j)}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
                   {canManageThis && (
                     <Button
                       variant="ghost"
                       size="sm"
+                      title="Hapus jobdesk"
                       className="h-6 w-6 p-0 ml-1 text-muted-foreground hover:text-destructive"
                       onClick={() => {
                         if (confirm("Hapus jobdesk ini?")) {
@@ -292,18 +305,38 @@ function JobdeskPage() {
           </Card>
         )}
       </div>
+
+      {editingJobdesk && user && (
+        <JobdeskFormDialog
+          userId={editingJobdesk.profile_id ?? user.userId}
+          divisionId={editingJobdesk.division_id ?? null}
+          initialData={editingJobdesk}
+          onClose={() => setEditingJobdesk(null)}
+        />
+      )}
     </div>
   );
 }
 
-function UploadDialog({ userId, divisionId }: { userId: string; divisionId: string | null }) {
+function JobdeskFormDialog({
+  userId,
+  divisionId,
+  initialData,
+  onClose,
+}: {
+  userId: string;
+  divisionId: string | null;
+  initialData?: any;
+  onClose?: () => void;
+}) {
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [desc, setDesc] = useState("");
-  const [timing, setTiming] = useState("Sebelum Acara");
-  const [deadline, setDeadline] = useState("");
-  const [prokerId, setProkerId] = useState("");
+  const isEdit = !!initialData;
+  const [open, setOpen] = useState(isEdit);
+  const [title, setTitle] = useState(initialData?.title ?? "");
+  const [desc, setDesc] = useState(initialData?.description ?? "");
+  const [timing, setTiming] = useState(initialData?.timing ?? "Sebelum Acara");
+  const [deadline, setDeadline] = useState(initialData?.deadline ?? "");
+  const [prokerId, setProkerId] = useState(initialData?.proker_id ?? "");
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
 
@@ -315,14 +348,19 @@ function UploadDialog({ userId, divisionId }: { userId: string; divisionId: stri
     },
   });
 
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen && onClose) onClose();
+  }
+
   async function submit() {
-    if (!title) {
+    if (!title.trim()) {
       toast.error("Judul wajib diisi");
       return;
     }
     setLoading(true);
-    let fileUrl: string | null = null;
-    let fileName: string | null = null;
+    let fileUrl: string | null = initialData?.file_url ?? null;
+    let fileName: string | null = initialData?.file_name ?? null;
     if (file) {
       const path = `${userId}/${Date.now()}_${file.name}`;
       const { error: upErr } = await supabase.storage.from("jobdesk-files").upload(path, file);
@@ -334,46 +372,65 @@ function UploadDialog({ userId, divisionId }: { userId: string; divisionId: stri
       fileUrl = path;
       fileName = file.name;
     }
-    const { error } = await supabase.from("jobdesks").insert({
-      profile_id: userId,
-      division_id: divisionId,
+
+    const basePayload = {
       proker_id: prokerId || null,
-      title,
+      title: title.trim(),
       description: desc,
       timing: timing || null,
       deadline: deadline || null,
       file_url: fileUrl,
       file_name: fileName,
-      status: fileUrl ? "disetujui" : "ditugaskan",
-    });
+      status: (fileUrl ? "disetujui" : (initialData?.status ?? "ditugaskan")) as any,
+    };
+
+    const { error } = isEdit
+      ? await supabase.from("jobdesks").update(basePayload).eq("id", initialData.id)
+      : await supabase.from("jobdesks").insert({
+          ...basePayload,
+          profile_id: userId,
+          division_id: divisionId,
+        });
+
     setLoading(false);
     if (error) {
       toast.error(error.message);
       return;
     }
-    toast.success(fileUrl ? "Jobdesk dan bukti diunggah" : "Jobdesk ditambahkan");
-    setOpen(false);
-    setTitle("");
-    setDesc("");
-    setTiming("Sebelum Acara");
-    setDeadline("");
-    setProkerId("");
-    setFile(null);
+    toast.success(
+      isEdit
+        ? "Jobdesk berhasil diperbarui"
+        : fileUrl
+          ? "Jobdesk dan bukti diunggah"
+          : "Jobdesk ditambahkan",
+    );
+    handleOpenChange(false);
+    if (!isEdit) {
+      setTitle("");
+      setDesc("");
+      setTiming("Sebelum Acara");
+      setDeadline("");
+      setProkerId("");
+      setFile(null);
+    }
     qc.invalidateQueries({ queryKey: ["jobdesks"] });
+    qc.invalidateQueries({ queryKey: ["seksi_jobdesks"] });
     qc.invalidateQueries({ queryKey: ["kpi"] });
     qc.invalidateQueries({ queryKey: ["myPendingJobdesks"] });
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button>
-          <Plus className="mr-1 h-4 w-4" /> Unggah Jobdesk
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {!isEdit && (
+        <DialogTrigger asChild>
+          <Button>
+            <Plus className="mr-1 h-4 w-4" /> Unggah Jobdesk
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Unggah Jobdesk</DialogTitle>
+          <DialogTitle>{isEdit ? "Edit Jobdesk" : "Unggah Jobdesk"}</DialogTitle>
         </DialogHeader>
         <div className="space-y-3">
           <div>
@@ -417,7 +474,11 @@ function UploadDialog({ userId, divisionId }: { userId: string; divisionId: stri
             </Select>
           </div>
           <div>
-            <Label>File (PDF/gambar/dokumen)</Label>
+            <Label>
+              {isEdit && initialData?.file_name
+                ? `Ganti File (Saat ini: ${initialData.file_name})`
+                : "File (PDF/gambar/dokumen)"}
+            </Label>
             <Input
               type="file"
               accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"
@@ -426,8 +487,11 @@ function UploadDialog({ userId, divisionId }: { userId: string; divisionId: stri
           </div>
         </div>
         <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
+            Batal
+          </Button>
           <Button onClick={submit} disabled={loading}>
-            {loading ? "Mengunggah..." : "Kirim"}
+            {loading ? "Menyimpan..." : isEdit ? "Simpan Perubahan" : "Kirim"}
           </Button>
         </DialogFooter>
       </DialogContent>
