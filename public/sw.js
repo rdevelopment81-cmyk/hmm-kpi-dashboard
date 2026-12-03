@@ -1,4 +1,4 @@
-const CACHE_NAME = "hmm-kpi-v2";
+const CACHE_NAME = "hmm-kpi-v3";
 const STATIC_ASSETS = [
   "/manifest.json",
   "/hmm-logo.png",
@@ -42,11 +42,13 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   const url = new URL(req.url);
 
-  // Skip non-GET requests and Supabase REST/Auth API requests
+  // Skip non-GET requests and all Supabase API / Storage requests
   if (
     req.method !== "GET" ||
+    url.hostname.endsWith("supabase.co") ||
     url.pathname.includes("/rest/v1") ||
-    url.pathname.includes("/auth/v1")
+    url.pathname.includes("/auth/v1") ||
+    url.pathname.includes("/storage/v1")
   ) {
     return;
   }
@@ -68,7 +70,7 @@ self.addEventListener("fetch", (event) => {
                 caches.open(CACHE_NAME).then((cache) => cache.put(req, networkResponse));
               }
             })
-            .catch(() => {});
+            .catch(() => { });
           return cachedResponse;
         }
         return fetch(req).then((networkResponse) => {

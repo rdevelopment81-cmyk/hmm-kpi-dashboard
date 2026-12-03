@@ -443,7 +443,7 @@ function ProkerDetailPage() {
                       <b>{m.attendance?.[0]?.count ?? 0}</b>
                     </Badge>
                     <Button variant="ghost" size="sm" asChild className="gap-1 text-xs">
-                      <Link to="/meetings">
+                      <Link to="/absensi" search={{ meetingId: m.id }}>
                         Ke Absensi <ChevronRight className="h-3.5 w-3.5" />
                       </Link>
                     </Button>

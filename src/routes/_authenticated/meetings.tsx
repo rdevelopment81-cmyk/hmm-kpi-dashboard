@@ -182,7 +182,16 @@ function MeetingsPage() {
       </div>
 
       {selectedMeeting && (
-        <AttendanceDialog meeting={selectedMeeting} onClose={() => setSelectedMeeting(null)} />
+        <AttendanceDialog
+          meeting={selectedMeeting}
+          canManage={
+            isHr ||
+            (isKadiv &&
+              (!selectedMeeting.division_id ||
+                selectedMeeting.division_id === user.profile?.division_id))
+          }
+          onClose={() => setSelectedMeeting(null)}
+        />
       )}
       {editingMeeting && (
         <MeetingFormDialog
@@ -216,7 +225,16 @@ function getAttendanceBadge(status: string) {
   }
 }
 
-function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () => void }) {
+function AttendanceDialog({
+  meeting,
+  canManage,
+  onClose,
+}: {
+  meeting: Meeting;
+  canManage: boolean;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
   const { data: rows, isLoading } = useQuery({
     queryKey: ["attendance", meeting.id],
     queryFn: async () => {
@@ -229,6 +247,27 @@ function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () 
       return data ?? [];
     },
     enabled: !!meeting.id,
+  });
+
+  const deleteAttMut = useMutation({
+    mutationFn: async (attendanceId: string) => {
+      const { data, error } = await supabase.rpc("delete_attendance", {
+        _attendance_id: attendanceId,
+      });
+      if (error) throw error;
+      const res = data as { ok?: boolean; error?: string } | null;
+      if (!res?.ok) throw new Error(res?.error || "Gagal menghapus kehadiran");
+    },
+    onSuccess: () => {
+      toast.success("Data kehadiran dihapus");
+      qc.invalidateQueries({ queryKey: ["attendance", meeting.id] });
+      qc.invalidateQueries({ queryKey: ["meetings"] });
+      qc.invalidateQueries({ queryKey: ["proker_meetings"] });
+      qc.invalidateQueries({ queryKey: ["kpi"] });
+      qc.invalidateQueries({ queryKey: ["divRecap"] });
+      qc.invalidateQueries({ queryKey: ["all-kpi"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   const counts = (rows ?? []).reduce(
@@ -304,7 +343,29 @@ function AttendanceDialog({ meeting, onClose }: { meeting: Meeting; onClose: () 
                         </p>
                       )}
                     </div>
-                    <Badge className={badge.className}>{badge.label}</Badge>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <Badge className={badge.className}>{badge.label}</Badge>
+                      {canManage && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Hapus kehadiran"
+                          className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
+                          disabled={deleteAttMut.isPending}
+                          onClick={() => {
+                            if (
+                              confirm(
+                                `Hapus kehadiran ${r.profiles?.full_name || "anggota ini"} dari rapat ini?`,
+                              )
+                            ) {
+                              deleteAttMut.mutate(r.id);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
+                    </div>
                   </div>
                 );
               })}

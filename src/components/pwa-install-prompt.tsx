@@ -14,6 +14,21 @@ export function PwaInstallPrompt() {
   const [showIosGuide, setShowIosGuide] = useState(false);
 
   useEffect(() => {
+    // Selalu daftarkan dan cek pembaruan Service Worker, termasuk saat dibuka sebagai aplikasi terpasang (standalone)
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker
+        .register("/sw.js")
+        .then((reg) => {
+          reg.update();
+          console.log("[PWA] Service Worker aktif:", reg.scope);
+        })
+        .catch((err) => {
+          console.warn("[PWA] Gagal mendaftarkan Service Worker:", err);
+        });
+    }
+  }, []);
+
+  useEffect(() => {
     // 1. Check if already installed / in standalone mode
     const isStandalone =
       window.matchMedia("(display-mode: standalone)").matches ||
@@ -50,19 +65,6 @@ export function PwaInstallPrompt() {
     };
 
     window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-
-    // Also register Service Worker here with auto-update
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker
-        .register("/sw.js")
-        .then((reg) => {
-          reg.update();
-          console.log("[PWA] Service Worker aktif:", reg.scope);
-        })
-        .catch((err) => {
-          console.warn("[PWA] Gagal mendaftarkan Service Worker:", err);
-        });
-    }
 
     return () => {
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);

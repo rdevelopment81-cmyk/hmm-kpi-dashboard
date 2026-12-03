@@ -43,7 +43,12 @@ function AnggotaPage() {
   const { data: user } = useCurrentUser();
   const qc = useQueryClient();
   const [search, setSearch] = useState("");
-  const [regTarget, setRegTarget] = useState<{ id: string; name: string } | null>(null);
+  const [divisionFilter, setDivisionFilter] = useState<string>("all");
+  const [regTarget, setRegTarget] = useState<{
+    id: string;
+    name: string;
+    currentCard?: string | null;
+  } | null>(null);
   const isHR = user?.roles.includes("hr_admin");
 
   const { data: divisions } = useQuery({
@@ -151,13 +156,15 @@ function AnggotaPage() {
     onError: (e: Error) => toast.error(e.message),
   });
 
-  const filtered = (profiles ?? [])
-    .filter(
-      (p: any) =>
-        !search ||
-        p.full_name?.toLowerCase().includes(search.toLowerCase()) ||
-        p.nim?.includes(search),
-    );
+  const filtered = (profiles ?? []).filter((p: any) => {
+    const matchDiv =
+      divisionFilter === "all" ||
+      (divisionFilter === "none" ? !p.division_id : p.division_id === divisionFilter);
+    const q = search.trim().toLowerCase();
+    const matchSearch =
+      !q || p.full_name?.toLowerCase().includes(q) || p.nim?.includes(search.trim());
+    return matchDiv && matchSearch;
+  });
 
   return (
     <div className="space-y-6">
@@ -170,14 +177,30 @@ function AnggotaPage() {
         </div>
       </div>
 
-      <div className="relative">
-        <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
-        <Input
-          className="pl-9"
-          placeholder="Cari nama atau NPM..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="relative flex-1">
+          <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+          <Input
+            className="pl-9"
+            placeholder="Cari nama atau NPM..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <Select value={divisionFilter} onValueChange={setDivisionFilter}>
+          <SelectTrigger className="w-full sm:w-56">
+            <SelectValue placeholder="Semua Divisi" />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Semua Divisi</SelectItem>
+            <SelectItem value="none">Tanpa Divisi / Umum</SelectItem>
+            {(divisions ?? []).map((d: any) => (
+              <SelectItem key={d.id} value={d.id}>
+                {d.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
 
       {profilesError && (
@@ -299,7 +322,9 @@ function AnggotaPage() {
                       variant="secondary"
                       size="sm"
                       className="w-full md:w-auto"
-                      onClick={() => setRegTarget({ id: p.id, name: p.full_name })}
+                      onClick={() =>
+                        setRegTarget({ id: p.id, name: p.full_name, currentCard: p.id_kartu })
+                      }
                     >
                       <ScanLine className="mr-1 h-4 w-4" />{" "}
                       {p.id_kartu ? "Ganti Kartu RFID" : "Daftarkan Kartu RFID"}
@@ -369,21 +394,29 @@ function RegisterCardDialog({
   target,
   onClose,
 }: {
-  target: { id: string; name: string };
+  target: { id: string; name: string; currentCard?: string | null };
   onClose: () => void;
 }) {
   const [value, setValue] = useState("");
   const [manual, setManual] = useState("");
+  const [saving, setSaving] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => {
     ref.current?.focus();
   }, []);
 
   async function save(kartu: string) {
+    const clean = kartu.trim();
+    if (!clean) {
+      toast.error("Nomor kartu tidak boleh kosong");
+      return;
+    }
+    setSaving(true);
     const { data, error } = await supabase.rpc("register_card", {
       _profile_id: target.id,
-      _id_kartu: kartu,
+      _id_kartu: clean,
     });
+    setSaving(false);
     if (error) {
       toast.error(error.message);
       return;
@@ -393,7 +426,28 @@ function RegisterCardDialog({
       toast.error(r.error);
       return;
     }
-    toast.success(`Kartu ${kartu} terdaftar untuk ${target.name}`);
+    toast.success(`Kartu ${clean} terdaftar untuk ${target.name}`);
+    onClose();
+  }
+
+  async function clearCard() {
+    if (!confirm(`Lepas kartu RFID (${target.currentCard}) dari ${target.name}?`)) return;
+    setSaving(true);
+    const { data, error } = await supabase.rpc("register_card", {
+      _profile_id: target.id,
+      _id_kartu: "",
+    });
+    setSaving(false);
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    const r = data as any;
+    if (!r.ok) {
+      toast.error(r.error);
+      return;
+    }
+    toast.success(`Kartu RFID milik ${target.name} berhasil dilepas`);
     onClose();
   }
 
@@ -404,6 +458,23 @@ function RegisterCardDialog({
           <DialogTitle>Daftarkan Kartu RFID — {target.name}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
+          {target.currentCard && (
+            <div className="flex items-center justify-between rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+              <span>
+                Kartu aktif saat ini: <b className="font-mono">{target.currentCard}</b>
+              </span>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={saving}
+                onClick={clearCard}
+              >
+                Lepas Kartu
+              </Button>
+            </div>
+          )}
           <div>
             <Label>Tap kartu di reader</Label>
             <input
@@ -414,7 +485,7 @@ function RegisterCardDialog({
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
-                  save(value.trim());
+                  save(value);
                 }
               }}
               placeholder="Menunggu tap kartu..."
@@ -428,7 +499,7 @@ function RegisterCardDialog({
               value={manual}
               onChange={(e) => setManual(e.target.value)}
             />
-            <Button onClick={() => save(manual.trim())} disabled={!manual}>
+            <Button onClick={() => save(manual)} disabled={!manual.trim() || saving}>
               Simpan
             </Button>
           </div>

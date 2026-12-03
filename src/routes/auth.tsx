@@ -156,15 +156,11 @@ function AuthPage() {
       },
     });
     setLoading(false);
-    if (
-      selectedPos.role === "kadiv" ||
-      selectedPos.role === "bph" ||
-      selectedPos.role === "hr_admin"
-    ) {
-      toast.success("Akun berhasil dibuat dan langsung AKTIF! Silakan masuk.");
-    } else {
-      toast.success("Akun dibuat. Menunggu verifikasi HR Admin / Kadiv R&D.");
+    if (error) {
+      toast.error(error.message);
+      return;
     }
+    toast.success("Akun berhasil dibuat dan langsung aktif! Silakan masuk.");
   }
 
   const handlePosisiChange = (val: string) => {
@@ -339,8 +335,8 @@ function AuthPage() {
                     {loading ? "Memproses..." : "Daftar"}
                   </Button>
                   <p className="text-xs text-muted-foreground">
-                    Akun baru berstatus <b>Pending</b> sampai diverifikasi HR Admin. User pertama
-                    otomatis menjadi HR Admin.
+                    Akun baru langsung berstatus <b>Aktif</b> dan dapat digunakan untuk masuk. User
+                    pertama otomatis menjadi HR Admin.
                   </p>
                 </form>
               </TabsContent>

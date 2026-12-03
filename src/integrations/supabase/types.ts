@@ -415,6 +415,7 @@ export type Database = {
         }[];
       };
       calculate_kpi: { Args: { _profile_id: string }; Returns: Json };
+      delete_attendance: { Args: { _attendance_id: string }; Returns: Json };
       delete_member_account: { Args: { _target_user_id: string }; Returns: Json };
       get_kadiv_division: { Args: { _user_id: string }; Returns: string };
       get_user_division: { Args: { _user_id: string }; Returns: string };

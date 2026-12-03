@@ -21,6 +21,9 @@ import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
 export const Route = createFileRoute("/_authenticated/absensi")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    meetingId: typeof search.meetingId === "string" ? search.meetingId : undefined,
+  }),
   component: AbsensiPage,
   head: () => ({ meta: [{ title: "Absensi — HMM FEB UNPAK" }] }),
 });
@@ -54,9 +57,10 @@ function getStatusBadgeClass(status?: string) {
 }
 
 function AbsensiPage() {
+  const { meetingId: initialMeetingId } = Route.useSearch();
   const { data: user } = useCurrentUser();
   const qc = useQueryClient();
-  const [meetingId, setMeetingId] = useState<string>("");
+  const [meetingId, setMeetingId] = useState<string>(initialMeetingId ?? "");
   const [activeTab, setActiveTab] = useState<"rfid" | "manual">("rfid");
   const [value, setValue] = useState("");
   const [last, setLast] = useState<LastTap | null>(null);
@@ -94,7 +98,7 @@ function AbsensiPage() {
         .from("meetings")
         .select("id,title,meeting_date,start_time,division_id,proker_id,divisions(code),prokers(name)")
         .order("meeting_date", { ascending: false })
-        .limit(50);
+        .limit(500);
 
       if (!isHrOrKadiv && isDewan) {
         if (!managedProkerIds || managedProkerIds.length === 0) return [];
@@ -128,6 +132,12 @@ function AbsensiPage() {
         m.divisions?.code?.toLowerCase().includes(q),
     );
   }, [members, memberSearch]);
+
+  useEffect(() => {
+    if (initialMeetingId) {
+      setMeetingId(initialMeetingId);
+    }
+  }, [initialMeetingId]);
 
   useEffect(() => {
     if (activeTab === "rfid") {
