@@ -1,0 +1,51 @@
+name: Supabase Keep-Alive
+
+on:
+  schedule:
+    # Jalan otomatis setiap 2 hari sekali pukul 02:00 UTC (09:00 WIB)
+    - cron: "0 2 */2 * *"
+  workflow_dispatch:
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Ping Supabase REST API
+        env:
+          SECRET_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          SECRET_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          set -euo pipefail
+
+          # Muat konfigurasi publik dari .env jika GitHub Secrets belum diset
+          if [ -f .env ]; then
+            set -a
+            # shellcheck disable=SC1091
+            source .env
+            set +a
+          fi
+
+          SUPABASE_TARGET_URL="${SECRET_URL:-${VITE_SUPABASE_URL:-${SUPABASE_URL:-}}}"
+          SUPABASE_TARGET_KEY="${SECRET_KEY:-${VITE_SUPABASE_PUBLISHABLE_KEY:-${SUPABASE_PUBLISHABLE_KEY:-}}}"
+
+          if [ -z "$SUPABASE_TARGET_URL" ] || [ -z "$SUPABASE_TARGET_KEY" ]; then
+            echo "Supabase URL atau Publishable Key tidak ditemukan."
+            exit 1
+          fi
+
+          STATUS_CODE=$(curl -sS -o /tmp/ping_response.json -w "%{http_code}" \
+            "${SUPABASE_TARGET_URL%/}/rest/v1/divisions?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_TARGET_KEY}" \
+            -H "Authorization: Bearer ${SUPABASE_TARGET_KEY}")
+
+          echo "HTTP Status: ${STATUS_CODE}"
+          cat /tmp/ping_response.json
+          echo ""
+
+          if [ "$STATUS_CODE" -lt 200 ] || [ "$STATUS_CODE" -ge 300 ]; then
+            echo "Ping Supabase gagal dengan status ${STATUS_CODE}"
+            exit 1
+          fi
