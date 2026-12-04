@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-router";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser, hasRole } from "@/hooks/use-current-user";
+import { useOrgSettings } from "@/hooks/use-org-settings";
 import {
   LayoutDashboard,
   ScanLine,
@@ -51,7 +52,11 @@ const NAV: NavItem[] = [
     to: "/absensi",
     label: "Absensi",
     icon: ScanLine,
-    show: (r) => r.includes("hr_admin") || r.includes("kadiv") || r.includes("dewan_kegiatan"),
+    show: (r) =>
+      r.includes("hr_admin") ||
+      r.includes("bph") ||
+      r.includes("kadiv") ||
+      r.includes("dewan_kegiatan"),
   },
   { to: "/meetings", label: "Rapat/Kegiatan", icon: CalendarDays, show: () => true },
   { to: "/jobdesk", label: "Jobdesk", icon: ClipboardList, show: () => true },
@@ -84,6 +89,7 @@ const ROLE_LABEL: Record<string, string> = {
 
 function AuthedLayout() {
   const { data: user, isLoading } = useCurrentUser();
+  const { data: orgSettings } = useOrgSettings();
   const router = useRouter();
   const location = useLocation();
 
@@ -119,8 +125,12 @@ function AuthedLayout() {
               className="h-10 w-auto max-h-10 object-contain rounded-md shrink-0 shadow-sm"
             />
             <div>
-              <p className="text-sm font-semibold">HMM FEB UNPAK</p>
-              <p className="text-xs opacity-70">Himpunan Mahasiswa Manajemen</p>
+              <p className="text-sm font-semibold">
+                {orgSettings?.cabinet_name ?? "HMM FEB UNPAK"}
+              </p>
+              <p className="text-xs opacity-70">
+                {orgSettings?.period_name ?? "Himpunan Mahasiswa Manajemen"}
+              </p>
             </div>
           </div>
         </div>
@@ -184,7 +194,9 @@ function AuthedLayout() {
               alt="Logo HMM"
               className="h-8 w-auto max-h-8 object-contain rounded-md shrink-0 shadow-sm"
             />
-            <span className="text-sm font-semibold">HMM KPI</span>
+            <span className="text-sm font-semibold">
+              {orgSettings?.cabinet_name ?? "HMM KPI"}
+            </span>
           </div>
           <Button variant="ghost" size="sm" onClick={signOut}>
             <LogOut className="h-4 w-4" />

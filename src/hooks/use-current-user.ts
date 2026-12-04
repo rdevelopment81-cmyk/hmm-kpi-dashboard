@@ -46,12 +46,13 @@ export function useCurrentUser() {
       }
 
       const roles = (rolesRows ?? []).map((r: any) => r.role as AppRole);
-      const isRND =
+      const isAdminDiv =
         division?.code === "RND" ||
+        division?.code === "HR" ||
         division?.name?.toLowerCase().includes("research") ||
         division?.name?.toLowerCase().includes("r&d");
 
-      if (roles.includes("kadiv") && isRND && !roles.includes("hr_admin")) {
+      if (roles.includes("kadiv") && isAdminDiv && !roles.includes("hr_admin")) {
         roles.push("hr_admin");
       }
 

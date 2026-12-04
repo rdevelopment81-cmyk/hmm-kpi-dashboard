@@ -26,6 +26,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { Plus, Trash2, Calendar, Users, FolderKanban, Pencil } from "lucide-react";
+import { getJakartaToday } from "@/lib/kpi-utils";
 
 export const Route = createFileRoute("/_authenticated/meetings")({
   component: MeetingsPage,
@@ -76,9 +77,10 @@ function MeetingsPage() {
   });
 
   if (!user) return null;
-  const canCreate = user.roles.some((r) => r === "hr_admin" || r === "kadiv");
   const isHr = user.roles.includes("hr_admin");
+  const isBph = user.roles.includes("bph");
   const isKadiv = user.roles.includes("kadiv");
+  const canCreate = isHr || isBph || isKadiv;
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -102,7 +104,9 @@ function MeetingsPage() {
       <div className="grid gap-3">
         {(meetings ?? []).map((m: any) => {
           const canManageThis =
-            isHr || (isKadiv && (!m.division_id || m.division_id === user.profile?.division_id));
+            isHr ||
+            isBph ||
+            (isKadiv && (!m.division_id || m.division_id === user.profile?.division_id));
           return (
             <Card
               key={m.id}
@@ -186,6 +190,7 @@ function MeetingsPage() {
           meeting={selectedMeeting}
           canManage={
             isHr ||
+            isBph ||
             (isKadiv &&
               (!selectedMeeting.division_id ||
                 selectedMeeting.division_id === user.profile?.division_id))
@@ -394,12 +399,12 @@ function MeetingFormDialog({
   onClose?: () => void;
 }) {
   const qc = useQueryClient();
-  const isHr = userRoles.includes("hr_admin");
+  const isHr = userRoles.includes("hr_admin") || userRoles.includes("bph");
   const isEdit = !!initialData;
   const [open, setOpen] = useState(isEdit);
   const [title, setTitle] = useState(initialData?.title ?? "");
   const [date, setDate] = useState(
-    initialData?.meeting_date ?? new Date().toISOString().slice(0, 10),
+    initialData?.meeting_date ?? getJakartaToday(),
   );
   const [time, setTime] = useState(initialData?.start_time?.slice(0, 5) ?? "19:00");
   const [grace, setGrace] = useState(initialData?.grace_minutes ?? 15);

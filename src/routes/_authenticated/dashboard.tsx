@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useOrgSettings } from "@/hooks/use-org-settings";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -34,6 +35,7 @@ export const Route = createFileRoute("/_authenticated/dashboard")({
 
 function Dashboard() {
   const { data: user } = useCurrentUser();
+  const { data: orgSettings } = useOrgSettings();
   if (!user) return null;
 
   const isStaff = user.roles.some((r) => r === "hr_admin" || r === "bph");
@@ -46,7 +48,13 @@ function Dashboard() {
           <h1 className="text-2xl font-bold">
             Selamat datang, {user.profile?.full_name || "Anggota"} 👋
           </h1>
-          <p className="text-sm text-muted-foreground">Ringkasan kinerja Anda dan divisi terkait.</p>
+          <p className="text-sm text-muted-foreground">
+            Ringkasan kinerja Anda dan divisi terkait ·{" "}
+            <span className="font-medium text-foreground/80">
+              {orgSettings?.cabinet_name ?? "HMM FEB UNPAK"} (
+              {orgSettings?.period_name ?? "Periode Kepengurusan"})
+            </span>
+          </p>
         </div>
         <Button
           variant="outline"

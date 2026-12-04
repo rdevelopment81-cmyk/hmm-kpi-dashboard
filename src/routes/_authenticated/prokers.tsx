@@ -96,6 +96,13 @@ function ProkersPage() {
     onSuccess: () => {
       toast.success("Program kerja dihapus");
       qc.invalidateQueries({ queryKey: ["prokers"] });
+      qc.invalidateQueries({ queryKey: ["prokerCounts"] });
+      qc.invalidateQueries({ queryKey: ["meetings"] });
+      qc.invalidateQueries({ queryKey: ["meetings-active-list"] });
+      qc.invalidateQueries({ queryKey: ["myUpcomingMeetings"] });
+      qc.invalidateQueries({ queryKey: ["kpi"] });
+      qc.invalidateQueries({ queryKey: ["divRecap"] });
+      qc.invalidateQueries({ queryKey: ["all-kpi"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -215,7 +222,12 @@ function ProkersPage() {
                         className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
                         onClick={(e) => {
                           e.preventDefault();
-                          if (confirm(`Hapus proker "${p.name}"?`)) del.mutate(p.id);
+                          if (
+                            confirm(
+                              `Hapus proker "${p.name}"? Rapat dan data kepanitiaan di dalam proker ini juga akan ikut terhapus.`,
+                            )
+                          )
+                            del.mutate(p.id);
                         }}
                       >
                         <Trash2 className="h-4 w-4" />

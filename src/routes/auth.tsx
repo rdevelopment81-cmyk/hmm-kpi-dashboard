@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useOrgSettings } from "@/hooks/use-org-settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +50,7 @@ const POSISI_LIST = [
 
 function AuthPage() {
   const navigate = useNavigate();
+  const { data: orgSettings } = useOrgSettings();
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -57,6 +59,7 @@ function AuthPage() {
   const [phone, setPhone] = useState("");
   const [divisionId, setDivisionId] = useState<string>("");
   const [posisiKey, setPosisiKey] = useState<string>("anggota");
+  const [registrationCode, setRegistrationCode] = useState("");
   const [forgotOpen, setForgotOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
   const [resetLoading, setResetLoading] = useState(false);
@@ -125,6 +128,10 @@ function AuthPage() {
       toast.error("Pilih divisi terlebih dahulu");
       return;
     }
+    if (orgSettings?.require_registration_code && !registrationCode.trim()) {
+      toast.error("Masukkan kode akses pendaftaran dari HR Admin / Pengurus");
+      return;
+    }
     setLoading(true);
 
     const selectedPos = POSISI_LIST.find((p) => p.id === posisiKey) ?? POSISI_LIST[0];
@@ -152,6 +159,7 @@ function AuthPage() {
           division_id: targetDivId && targetDivId !== "bph-virtual-id" ? targetDivId : null,
           requested_role: selectedPos.role,
           jabatan: selectedPos.label,
+          registration_code: registrationCode.trim() || undefined,
         },
       },
     });
@@ -184,8 +192,10 @@ function AuthPage() {
             className="h-12 w-auto max-h-12 object-contain rounded-md shrink-0 shadow-md bg-white/10 p-1 backdrop-blur"
           />
           <div>
-            <p className="font-semibold">HMM FEB UNPAK</p>
-            <p className="text-xs opacity-80">Himpunan Mahasiswa Manajemen</p>
+            <p className="font-semibold">{orgSettings?.cabinet_name ?? "HMM FEB UNPAK"}</p>
+            <p className="text-xs opacity-80">
+              {orgSettings?.period_name ?? "Himpunan Mahasiswa Manajemen"}
+            </p>
           </div>
         </div>
         <div>
@@ -331,6 +341,17 @@ function AuthPage() {
                       onChange={(e) => setPassword(e.target.value)}
                     />
                   </div>
+                  {orgSettings?.require_registration_code && (
+                    <div>
+                      <Label>Kode Akses Pendaftaran *</Label>
+                      <Input
+                        required
+                        value={registrationCode}
+                        onChange={(e) => setRegistrationCode(e.target.value)}
+                        placeholder="Minta kode dari HR Admin / Pengurus"
+                      />
+                    </div>
+                  )}
                   <Button type="submit" className="w-full" disabled={loading}>
                     {loading ? "Memproses..." : "Daftar"}
                   </Button>

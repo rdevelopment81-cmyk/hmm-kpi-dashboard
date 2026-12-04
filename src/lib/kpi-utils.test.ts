@@ -5,6 +5,7 @@ import {
   getKesimpulan,
   getPeriodDateRange,
   isJobdeskDone,
+  sanitizeStorageFilename,
   summarizeKpiRows,
 } from "./kpi-utils";
 
@@ -129,5 +130,14 @@ describe("formatWhatsAppPhone", () => {
     expect(formatWhatsAppPhone("+62 812 3456 7890")).toBe("6281234567890");
     expect(formatWhatsAppPhone("")).toBeNull();
     expect(formatWhatsAppPhone(null)).toBeNull();
+  });
+});
+
+describe("sanitizeStorageFilename", () => {
+  it("replaces spaces and unsafe characters with underscores", () => {
+    expect(sanitizeStorageFilename("Laporan Proker #1 (Final).pdf")).toBe(
+      "Laporan_Proker__1__Final_.pdf",
+    );
+    expect(sanitizeStorageFilename("   ")).toBe("file");
   });
 });

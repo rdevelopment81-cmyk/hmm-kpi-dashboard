@@ -28,7 +28,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
 import { STATUS_MAP } from "@/routes/_authenticated/prokers";
-import { formatWhatsAppPhone } from "@/lib/kpi-utils";
+import { formatWhatsAppPhone, getJakartaToday } from "@/lib/kpi-utils";
 import {
   ArrowLeft,
   CalendarDays,
@@ -41,6 +41,7 @@ import {
   Clock,
   ChevronRight,
   Briefcase,
+  Pencil,
 } from "lucide-react";
 
 export const Route = createFileRoute("/_authenticated/prokers/$prokerId")({
@@ -80,6 +81,7 @@ function ProkerDetailPage() {
   const { prokerId } = Route.useParams();
   const { data: user } = useCurrentUser();
   const qc = useQueryClient();
+  const [editingMeeting, setEditingMeeting] = useState<any | null>(null);
 
   // 1. Fetch Proker Detail
   const { data: proker, isLoading: isLoadingProker } = useQuery({
@@ -138,6 +140,24 @@ function ProkerDetailPage() {
       if (error) throw error;
       return data ?? [];
     },
+  });
+
+  const delProkerMeetingMut = useMutation({
+    mutationFn: async (meetingId: string) => {
+      const { error } = await supabase.from("meetings").delete().eq("id", meetingId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Rapat proker berhasil dihapus");
+      qc.invalidateQueries({ queryKey: ["proker_meetings", prokerId] });
+      qc.invalidateQueries({ queryKey: ["meetings"] });
+      qc.invalidateQueries({ queryKey: ["meetings-active-list"] });
+      qc.invalidateQueries({ queryKey: ["myUpcomingMeetings"] });
+      qc.invalidateQueries({ queryKey: ["kpi"] });
+      qc.invalidateQueries({ queryKey: ["divRecap"] });
+      qc.invalidateQueries({ queryKey: ["all-kpi"] });
+    },
+    onError: (e: Error) => toast.error(e.message),
   });
 
   // Check if current user is Ketuplak
@@ -437,7 +457,7 @@ function ProkerDetailPage() {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-3 self-end sm:self-center">
+                  <div className="flex items-center gap-2 self-end sm:self-center">
                     <Badge variant="outline" className="gap-1 text-xs">
                       <Users className="h-3.5 w-3.5" /> Hadir:{" "}
                       <b>{m.attendance?.[0]?.count ?? 0}</b>
@@ -447,6 +467,33 @@ function ProkerDetailPage() {
                         Ke Absensi <ChevronRight className="h-3.5 w-3.5" />
                       </Link>
                     </Button>
+                    {canManage && (
+                      <>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Edit rapat proker"
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-primary"
+                          onClick={() => setEditingMeeting(m)}
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          title="Hapus rapat proker"
+                          className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive"
+                          disabled={delProkerMeetingMut.isPending}
+                          onClick={() => {
+                            if (confirm(`Hapus rapat "${m.title}"?`)) {
+                              delProkerMeetingMut.mutate(m.id);
+                            }
+                          }}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </>
+                    )}
                   </div>
                 </div>
               ))}
@@ -454,6 +501,18 @@ function ProkerDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {editingMeeting && (
+        <CreateProkerMeetingDialog
+          prokerId={prokerId}
+          prokerName={proker.name}
+          prokerStatus={proker.status}
+          divisionId={proker.division_id}
+          userId={user?.userId ?? ""}
+          initialData={editingMeeting}
+          onClose={() => setEditingMeeting(null)}
+        />
+      )}
     </div>
   );
 }
@@ -678,38 +737,51 @@ function AddCoordinatorDialog({
   );
 }
 
-// Dialog: Buat Rapat Proker
+// Dialog: Buat / Edit Rapat Proker
 function CreateProkerMeetingDialog({
   prokerId,
   prokerName,
   prokerStatus,
   divisionId,
   userId,
+  initialData,
+  onClose,
 }: {
   prokerId: string;
   prokerName: string;
   prokerStatus: string;
   divisionId: string | null;
   userId: string;
+  initialData?: any;
+  onClose?: () => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const [title, setTitle] = useState("");
-  const [meetingDate, setMeetingDate] = useState("");
-  const [startTime, setStartTime] = useState("13:00");
-  const [graceMinutes, setGraceMinutes] = useState(15);
+  const isEdit = !!initialData;
+  const [open, setOpen] = useState(isEdit);
+  const [title, setTitle] = useState(initialData?.title ?? "");
+  const [meetingDate, setMeetingDate] = useState(
+    initialData?.meeting_date ?? getJakartaToday(),
+  );
+  const [startTime, setStartTime] = useState(initialData?.start_time?.slice(0, 5) ?? "13:00");
+  const [graceMinutes, setGraceMinutes] = useState(initialData?.grace_minutes ?? 15);
   const [meetingType, setMeetingType] = useState<string>(
-    ["rapat_1", "rapat_2", "rapat_3", "pelaksanaan"].includes(prokerStatus)
-      ? prokerStatus
-      : "rapat_1",
+    initialData?.meeting_type ??
+      (["rapat_1", "rapat_2", "rapat_3", "pelaksanaan"].includes(prokerStatus)
+        ? prokerStatus
+        : "rapat_1"),
   );
   const qc = useQueryClient();
+
+  function handleOpenChange(nextOpen: boolean) {
+    setOpen(nextOpen);
+    if (!nextOpen && onClose) onClose();
+  }
 
   const createMut = useMutation({
     mutationFn: async () => {
       if (!title.trim()) throw new Error("Judul rapat wajib diisi");
       if (!meetingDate) throw new Error("Tanggal rapat wajib diisi");
 
-      const { error } = await supabase.from("meetings").insert({
+      const payload = {
         title: title.trim(),
         meeting_date: meetingDate,
         start_time: startTime,
@@ -717,31 +789,42 @@ function CreateProkerMeetingDialog({
         proker_id: prokerId,
         meeting_type: meetingType,
         division_id: divisionId,
-        created_by: userId,
-      });
+      };
+
+      const { error } = isEdit
+        ? await supabase.from("meetings").update(payload).eq("id", initialData.id)
+        : await supabase.from("meetings").insert({ ...payload, created_by: userId });
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Rapat proker berhasil dibuat");
-      setOpen(false);
-      setTitle("");
-      setMeetingDate("");
+      toast.success(isEdit ? "Rapat proker diperbarui" : "Rapat proker berhasil dibuat");
+      handleOpenChange(false);
+      if (!isEdit) {
+        setTitle("");
+        setMeetingDate(getJakartaToday());
+      }
       qc.invalidateQueries({ queryKey: ["proker_meetings", prokerId] });
       qc.invalidateQueries({ queryKey: ["meetings"] });
+      qc.invalidateQueries({ queryKey: ["meetings-active-list"] });
+      qc.invalidateQueries({ queryKey: ["myUpcomingMeetings"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <Button className="gap-1.5 text-xs">
-          <Plus className="h-3.5 w-3.5" /> Buat Rapat Proker
-        </Button>
-      </DialogTrigger>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      {!isEdit && (
+        <DialogTrigger asChild>
+          <Button className="gap-1.5 text-xs">
+            <Plus className="h-3.5 w-3.5" /> Buat Rapat Proker
+          </Button>
+        </DialogTrigger>
+      )}
       <DialogContent className="max-w-md">
         <DialogHeader>
-          <DialogTitle>Buat Rapat Proker — {prokerName}</DialogTitle>
+          <DialogTitle>
+            {isEdit ? `Edit Rapat Proker — ${prokerName}` : `Buat Rapat Proker — ${prokerName}`}
+          </DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -813,11 +896,15 @@ function CreateProkerMeetingDialog({
           </div>
 
           <DialogFooter className="pt-2">
-            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)}>
               Batal
             </Button>
             <Button type="submit" disabled={createMut.isPending}>
-              {createMut.isPending ? "Menyimpan..." : "Buat Sesi Rapat"}
+              {createMut.isPending
+                ? "Menyimpan..."
+                : isEdit
+                  ? "Simpan Perubahan"
+                  : "Buat Sesi Rapat"}
             </Button>
           </DialogFooter>
         </form>

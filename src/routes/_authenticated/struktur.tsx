@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { useOrgSettings } from "@/hooks/use-org-settings";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Card, CardContent } from "@/components/ui/card";
 import { Users } from "lucide-react";
@@ -68,6 +69,7 @@ function EmptyOrgNode({
 }
 
 function StrukturOrganisasiPage() {
+  const { data: orgSettings } = useOrgSettings();
   const { data: divisions } = useQuery({
     queryKey: ["divisions"],
     queryFn: async () => {
@@ -229,11 +231,19 @@ function StrukturOrganisasiPage() {
   const finalBen1 = ben1 || otherBens[0];
   const finalBen2 = ben2 || otherBens[1];
 
+  const assignedCoreSet = new Set(
+    [ketua, finalWakil1, finalSek1, finalSek2, finalBen1, finalBen2].filter(Boolean),
+  );
+  const extraBph = bphList.filter((p: any) => !assignedCoreSet.has(p));
+
   return (
     <div className="space-y-12 pb-16">
       <div className="text-center">
         <h1 className="text-3xl font-bold">Struktur Organisasi</h1>
-        <p className="mt-2 text-muted-foreground">Himpunan Mahasiswa Manajemen FEB UNPAK</p>
+        <p className="mt-2 text-muted-foreground">
+          {orgSettings?.cabinet_name ?? "Himpunan Mahasiswa Manajemen FEB UNPAK"} ·{" "}
+          {orgSettings?.period_name ?? "Periode Kepengurusan"}
+        </p>
       </div>
 
       <div className="overflow-x-auto pb-8">
@@ -334,6 +344,20 @@ function StrukturOrganisasiPage() {
                 )}
               </div>
             </div>
+
+            {extraBph.length > 0 && (
+              <div className="mt-2 flex flex-wrap justify-center gap-4">
+                {extraBph.map((p: any) => (
+                  <OrgNode
+                    key={p.id}
+                    name={p.full_name}
+                    jabatan={p.jabatan || "BPH"}
+                    avatarUrl={p.avatar_url}
+                    isBph
+                  />
+                ))}
+              </div>
+            )}
           </div>
 
           {/* DIVISIONS SECTION */}

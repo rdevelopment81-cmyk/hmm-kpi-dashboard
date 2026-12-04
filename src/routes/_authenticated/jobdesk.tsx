@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Plus, FileText, Download, Upload, Trash2, Search, Pencil } from "lucide-react";
-import { formatWhatsAppPhone, isJobdeskDone } from "@/lib/kpi-utils";
+import { formatWhatsAppPhone, isJobdeskDone, sanitizeStorageFilename } from "@/lib/kpi-utils";
 
 export const Route = createFileRoute("/_authenticated/jobdesk")({
   component: JobdeskPage,
@@ -137,7 +137,11 @@ function JobdeskPage() {
           </p>
         </div>
         {user && (
-          <JobdeskFormDialog userId={user.userId} divisionId={user.profile?.division_id ?? null} />
+          <JobdeskFormDialog
+            userId={user.userId}
+            uploaderId={user.userId}
+            divisionId={user.profile?.division_id ?? null}
+          />
         )}
       </div>
 
@@ -305,6 +309,7 @@ function JobdeskPage() {
       {editingJobdesk && user && (
         <JobdeskFormDialog
           userId={editingJobdesk.profile_id ?? user.userId}
+          uploaderId={user.userId}
           divisionId={editingJobdesk.division_id ?? null}
           initialData={editingJobdesk}
           onClose={() => setEditingJobdesk(null)}
@@ -316,11 +321,13 @@ function JobdeskPage() {
 
 function JobdeskFormDialog({
   userId,
+  uploaderId,
   divisionId,
   initialData,
   onClose,
 }: {
   userId: string;
+  uploaderId: string;
   divisionId: string | null;
   initialData?: any;
   onClose?: () => void;
@@ -358,7 +365,7 @@ function JobdeskFormDialog({
     let fileUrl: string | null = initialData?.file_url ?? null;
     let fileName: string | null = initialData?.file_name ?? null;
     if (file) {
-      const path = `${userId}/${Date.now()}_${file.name}`;
+      const path = `${uploaderId}/${Date.now()}_${sanitizeStorageFilename(file.name)}`;
       const { error: upErr } = await supabase.storage.from("jobdesk-files").upload(path, file);
       if (upErr) {
         toast.error(upErr.message);
@@ -508,7 +515,7 @@ function UploadProofDialog({ userId, jobdeskId, hasFile }: { userId: string; job
       return;
     }
     setLoading(true);
-    const path = `${userId}/${Date.now()}_${file.name}`;
+    const path = `${userId}/${Date.now()}_${sanitizeStorageFilename(file.name)}`;
     const { error: upErr } = await supabase.storage.from("jobdesk-files").upload(path, file);
     if (upErr) {
       toast.error(upErr.message);

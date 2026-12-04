@@ -92,6 +92,10 @@ function AnggotaPage() {
     onSuccess: () => {
       toast.success("Data diperbarui");
       qc.invalidateQueries({ queryKey: ["profiles-list"] });
+      qc.invalidateQueries({ queryKey: ["all-profiles"] });
+      qc.invalidateQueries({ queryKey: ["orgStructure"] });
+      qc.invalidateQueries({ queryKey: ["currentUser"] });
+      qc.invalidateQueries({ queryKey: ["divRecap"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -100,22 +104,24 @@ function AnggotaPage() {
     mutationFn: async ({
       userId,
       role,
-      divisionId,
     }: {
       userId: string;
-      role: string;
-      divisionId: string | null;
+      role: "anggota" | "kadiv" | "bph" | "hr_admin";
     }) => {
-      const { error: delErr } = await supabase.from("user_roles").delete().eq("user_id", userId);
-      if (delErr) throw delErr;
-      const { error } = await supabase
-        .from("user_roles")
-        .insert({ user_id: userId, role: role as any, division_id: divisionId });
+      const { data, error } = await supabase.rpc("admin_update_member_role", {
+        _target_user_id: userId,
+        _new_role: role,
+      });
       if (error) throw error;
+      const res = data as { ok?: boolean; error?: string } | null;
+      if (!res?.ok) throw new Error(res?.error || "Gagal memperbarui role anggota");
     },
     onSuccess: () => {
       toast.success("Role diperbarui");
       qc.invalidateQueries({ queryKey: ["profiles-list"] });
+      qc.invalidateQueries({ queryKey: ["all-profiles"] });
+      qc.invalidateQueries({ queryKey: ["orgStructure"] });
+      qc.invalidateQueries({ queryKey: ["currentUser"] });
     },
     onError: (e: Error) => toast.error(e.message),
   });
@@ -302,8 +308,7 @@ function AnggotaPage() {
                       onValueChange={(v) =>
                         setRole.mutate({
                           userId: p.id,
-                          role: v,
-                          divisionId: v === "kadiv" ? p.division_id : null,
+                          role: v as "anggota" | "kadiv" | "bph" | "hr_admin",
                         })
                       }
                     >

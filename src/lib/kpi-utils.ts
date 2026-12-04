@@ -154,3 +154,8 @@ export function formatWhatsAppPhone(phone: string | null | undefined): string | 
   if (digits.startsWith("0")) return "62" + digits.slice(1);
   return digits;
 }
+
+export function sanitizeStorageFilename(filename: string): string {
+  const cleaned = filename.trim().replace(/[^a-zA-Z0-9._-]/g, "_");
+  return cleaned || "file";
+}

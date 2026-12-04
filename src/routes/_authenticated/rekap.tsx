@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useCurrentUser } from "@/hooks/use-current-user";
+import { useOrgSettings } from "@/hooks/use-org-settings";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -42,6 +43,7 @@ export const Route = createFileRoute("/_authenticated/rekap")({
 
 function RekapPage() {
   const { data: user } = useCurrentUser();
+  const { data: orgSettings } = useOrgSettings();
   const [divisionId, setDivisionId] = useState<string>("all");
   const [search, setSearch] = useState<string>("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -93,7 +95,11 @@ function RekapPage() {
   // Statistik Ringkasan Keseluruhan / Berdasarkan Divisi terpilih
   const summaryStats = useMemo(() => {
     const scores = allEvaluatedRows
-      .filter((p: any) => divisionId === "all" || p.division_id === divisionId)
+      .filter(
+        (p: any) =>
+          divisionId === "all" ||
+          (divisionId === "none" ? !p.division_id : p.division_id === divisionId),
+      )
       .map((p: any) => Number(p.kpi?.kpi_score ?? 0));
     return summarizeKpiRows(scores);
   }, [allEvaluatedRows, divisionId]);
@@ -101,7 +107,9 @@ function RekapPage() {
   // Baris setelah difilter divisi, pencarian teks, dan filter status kesimpulan
   const filteredRows = useMemo(() => {
     return allEvaluatedRows.filter((p: any) => {
-      const matchDiv = divisionId === "all" || p.division_id === divisionId;
+      const matchDiv =
+        divisionId === "all" ||
+        (divisionId === "none" ? !p.division_id : p.division_id === divisionId);
       const matchSearch =
         !search.trim() ||
         p.full_name?.toLowerCase().includes(search.toLowerCase()) ||
@@ -173,10 +181,10 @@ function RekapPage() {
           <img src="/hmm-logo.png" alt="Logo HMM" className="h-16 w-16 object-contain" />
           <div className="text-left">
             <h2 className="text-lg font-bold uppercase tracking-wider">
-              HIMPUNAN MAHASISWA MANAJEMEN
+              {orgSettings?.cabinet_name ?? "HIMPUNAN MAHASISWA MANAJEMEN"}
             </h2>
             <h3 className="text-sm font-semibold text-gray-700">
-              FAKULTAS EKONOMI DAN BISNIS — UNIVERSITAS PAKUAN
+              FAKULTAS EKONOMI DAN BISNIS — UNIVERSITAS PAKUAN ({orgSettings?.period_name ?? "Periode Kepengurusan"})
             </h3>
             <p className="text-xs text-gray-500">
               Laporan Evaluasi & Rekapitulasi Key Performance Indicator (KPI) ·{" "}
@@ -306,6 +314,7 @@ function RekapPage() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">Semua Divisi</SelectItem>
+                <SelectItem value="none">BPH / Tanpa Divisi</SelectItem>
                 {(divisions ?? []).map((d: any) => (
                   <SelectItem key={d.id} value={d.id}>
                     {d.name}
@@ -441,7 +450,7 @@ function RekapPage() {
             <p>Sistem Dashboard KPI — HMM FEB UNPAK</p>
           </div>
           <div className="text-center w-48">
-            <p className="mb-14">Ketua Umum / HR Admin</p>
+            <p className="mb-14">{orgSettings?.signatory_label ?? "Ketua Umum / HR Admin"}</p>
             <p className="border-t border-black font-semibold">( ............................................ )</p>
           </div>
         </div>

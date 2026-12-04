@@ -156,22 +156,34 @@ export type Database = {
       kpi_settings: {
         Row: {
           attendance_weight: number;
+          cabinet_name: string;
           id: number;
           jobdesk_weight: number;
+          period_name: string;
+          require_registration_code: boolean;
+          signatory_label: string;
           updated_at: string;
           updated_by: string | null;
         };
         Insert: {
           attendance_weight?: number;
+          cabinet_name?: string;
           id?: number;
           jobdesk_weight?: number;
+          period_name?: string;
+          require_registration_code?: boolean;
+          signatory_label?: string;
           updated_at?: string;
           updated_by?: string | null;
         };
         Update: {
           attendance_weight?: number;
+          cabinet_name?: string;
           id?: number;
           jobdesk_weight?: number;
+          period_name?: string;
+          require_registration_code?: boolean;
+          signatory_label?: string;
           updated_at?: string;
           updated_by?: string | null;
         };
@@ -401,6 +413,10 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      admin_update_member_role: {
+        Args: { _new_role: Database["public"]["Enums"]["app_role"]; _target_user_id: string };
+        Returns: Json;
+      };
       calculate_all_kpi: {
         Args: { _from_date?: string | null; _to_date?: string | null };
         Returns: {
@@ -416,7 +432,9 @@ export type Database = {
       };
       calculate_kpi: { Args: { _profile_id: string }; Returns: Json };
       delete_attendance: { Args: { _attendance_id: string }; Returns: Json };
+      delete_division_safe: { Args: { _division_id: string }; Returns: Json };
       delete_member_account: { Args: { _target_user_id: string }; Returns: Json };
+      get_admin_org_settings: { Args: Record<PropertyKey, never>; Returns: Json };
       get_kadiv_division: { Args: { _user_id: string }; Returns: string };
       get_user_division: { Args: { _user_id: string }; Returns: string };
       has_role: {
@@ -444,6 +462,21 @@ export type Database = {
       };
       register_card: {
         Args: { _id_kartu: string; _profile_id: string };
+        Returns: Json;
+      };
+      reset_period_data: {
+        Args: { _keep_current_admin?: boolean; _mode: string; _new_period_name?: string | null };
+        Returns: Json;
+      };
+      update_org_settings: {
+        Args: {
+          _attendance_weight?: number | null;
+          _cabinet_name: string;
+          _period_name: string;
+          _registration_code?: string | null;
+          _require_registration_code: boolean;
+          _signatory_label: string;
+        };
         Returns: Json;
       };
     };

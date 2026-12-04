@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Button } from "@/components/ui/button";
+import { useOrgSettings } from "@/hooks/use-org-settings";
 
 export const Route = createFileRoute("/")({
   component: Landing,
@@ -16,6 +17,7 @@ export const Route = createFileRoute("/")({
 });
 
 function Landing() {
+  const { data: orgSettings } = useOrgSettings();
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border/60 bg-card">
@@ -27,8 +29,12 @@ function Landing() {
               className="h-10 w-auto max-h-10 object-contain rounded-md shrink-0 shadow-sm"
             />
             <div>
-              <p className="text-sm font-semibold leading-tight">HMM FEB UNPAK</p>
-              <p className="text-xs text-muted-foreground">Himpunan Mahasiswa Manajemen</p>
+              <p className="text-sm font-semibold leading-tight">
+                {orgSettings?.cabinet_name ?? "HMM FEB UNPAK"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {orgSettings?.period_name ?? "Himpunan Mahasiswa Manajemen"}
+              </p>
             </div>
           </div>
           <Link to="/auth">
@@ -41,7 +47,8 @@ function Landing() {
         <section className="grid gap-10 md:grid-cols-2 md:items-center">
           <div>
             <span className="inline-flex rounded-full bg-accent/30 px-3 py-1 text-xs font-semibold text-accent-foreground">
-              Himpunan Mahasiswa Manajemen FEB UNPAK
+              {orgSettings?.cabinet_name ?? "Himpunan Mahasiswa Manajemen FEB UNPAK"} ·{" "}
+              {orgSettings?.period_name ?? "Periode Kepengurusan"}
             </span>
             <h1 className="mt-4 text-4xl font-bold tracking-tight md:text-5xl">
               Key Performance Indikator

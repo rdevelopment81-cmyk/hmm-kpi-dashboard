@@ -61,6 +61,7 @@ function AbsensiPage() {
   const { data: user } = useCurrentUser();
   const qc = useQueryClient();
   const [meetingId, setMeetingId] = useState<string>(initialMeetingId ?? "");
+  const [meetingSelectOpen, setMeetingSelectOpen] = useState(false);
   const [activeTab, setActiveTab] = useState<"rfid" | "manual">("rfid");
   const [value, setValue] = useState("");
   const [last, setLast] = useState<LastTap | null>(null);
@@ -73,7 +74,7 @@ function AbsensiPage() {
   const [manualNote, setManualNote] = useState("");
   const [submittingManual, setSubmittingManual] = useState(false);
 
-  const isHrOrKadiv = user?.roles.some((r) => r === "hr_admin" || r === "kadiv");
+  const isHrOrKadiv = user?.roles.some((r) => r === "hr_admin" || r === "bph" || r === "kadiv");
   const isDewan = user?.roles.includes("dewan_kegiatan");
   const canUse = isHrOrKadiv || isDewan;
 
@@ -140,10 +141,10 @@ function AbsensiPage() {
   }, [initialMeetingId]);
 
   useEffect(() => {
-    if (activeTab === "rfid") {
+    if (activeTab === "rfid" && !meetingSelectOpen) {
       inputRef.current?.focus();
     }
-  }, [meetingId, activeTab]);
+  }, [meetingId, activeTab, meetingSelectOpen]);
 
   useEffect(() => {
     if (!last) return;
@@ -267,7 +268,12 @@ function AbsensiPage() {
         </CardHeader>
         <CardContent>
           <Label>Kegiatan aktif</Label>
-          <Select value={meetingId} onValueChange={setMeetingId}>
+          <Select
+            value={meetingId}
+            onValueChange={setMeetingId}
+            open={meetingSelectOpen}
+            onOpenChange={setMeetingSelectOpen}
+          >
             <SelectTrigger className="mt-2">
               <SelectValue placeholder="Pilih kegiatan..." />
             </SelectTrigger>
@@ -318,8 +324,10 @@ function AbsensiPage() {
                   }
                 }}
                 onBlur={() => {
-                  if (activeTab === "rfid") {
-                    setTimeout(() => inputRef.current?.focus(), 100);
+                  if (activeTab === "rfid" && !meetingSelectOpen) {
+                    setTimeout(() => {
+                      if (!meetingSelectOpen) inputRef.current?.focus();
+                    }, 100);
                   }
                 }}
                 placeholder={meetingId ? "Menunggu tap kartu..." : "Pilih rapat terlebih dahulu"}
