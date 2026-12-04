@@ -64,9 +64,15 @@ function Landing() {
           </div>
           <div className="overflow-hidden rounded-2xl shadow-xl border border-border/50">
             <img
-              src="/hero-image.jpg"
-              alt="Foto Bersama Anggota HMM FEB UNPAK"
+              src={orgSettings?.hero_image_url || "/hero-image.jpg"}
+              alt={`Foto Bersama Pengurus ${orgSettings?.cabinet_name ?? "HMM FEB UNPAK"}`}
               className="h-full w-full object-cover"
+              onError={(e) => {
+                const img = e.currentTarget;
+                if (!img.src.endsWith("/hero-image.jpg")) {
+                  img.src = "/hero-image.jpg";
+                }
+              }}
             />
           </div>
         </section>

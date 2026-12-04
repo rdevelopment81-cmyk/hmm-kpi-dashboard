@@ -33,9 +33,11 @@ import {
   Lock,
   Check,
   X,
+  ImageIcon,
+  Upload,
 } from "lucide-react";
 import { fetchAllKpiMap } from "@/lib/kpi-queries";
-import { getKesimpulan } from "@/lib/kpi-utils";
+import { getKesimpulan, sanitizeStorageFilename } from "@/lib/kpi-utils";
 
 export const Route = createFileRoute("/_authenticated/pengaturan")({
   component: SettingsPage,
@@ -383,7 +385,7 @@ function SettingsPage() {
         {isHR && (
           <>
             <TabsContent value="kpi" className="mt-4">
-              <KpiAndOrgTab />
+              <KpiAndOrgTab userId={user.userId} />
             </TabsContent>
             <TabsContent value="divisi" className="mt-4">
               <DivisionsManagerTab />
@@ -398,7 +400,7 @@ function SettingsPage() {
   );
 }
 
-function KpiAndOrgTab() {
+function KpiAndOrgTab({ userId }: { userId: string }) {
   const qc = useQueryClient();
   const { data: publicSettings } = useOrgSettings();
   const [attendance, setAttendance] = useState(50);
@@ -407,6 +409,8 @@ function KpiAndOrgTab() {
   const [signatoryLabel, setSignatoryLabel] = useState(DEFAULT_ORG_SETTINGS.signatory_label);
   const [requireCode, setRequireCode] = useState(false);
   const [regCode, setRegCode] = useState("");
+  const [uploadingHero, setUploadingHero] = useState(false);
+  const heroInputRef = useRef<HTMLInputElement>(null);
 
   const { data: adminSettings } = useQuery({
     queryKey: ["admin_org_settings"],
@@ -429,6 +433,73 @@ function KpiAndOrgTab() {
       setRegCode(String((src as Record<string, unknown>).registration_code));
     }
   }, [adminSettings, publicSettings]);
+
+  async function handleHeroImageChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      toast.error("File harus berupa gambar (JPG, PNG, atau WebP)");
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("Ukuran foto maksimal 5 MB");
+      return;
+    }
+
+    setUploadingHero(true);
+    const path = `hero_${Date.now()}_${sanitizeStorageFilename(file.name)}`;
+    const { error: upErr } = await supabase.storage
+      .from("org-assets")
+      .upload(path, file, { upsert: true });
+
+    if (upErr) {
+      setUploadingHero(false);
+      toast.error(upErr.message);
+      return;
+    }
+
+    const { data: pub } = supabase.storage.from("org-assets").getPublicUrl(path);
+    const { error: updErr } = await supabase
+      .from("kpi_settings")
+      .update({
+        hero_image_url: pub.publicUrl,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+    setUploadingHero(false);
+
+    if (updErr) {
+      toast.error(updErr.message);
+      return;
+    }
+
+    toast.success("Foto kepengurusan di halaman depan berhasil diperbarui");
+    qc.invalidateQueries({ queryKey: ["public_org_settings"] });
+    qc.invalidateQueries({ queryKey: ["kpi_settings"] });
+  }
+
+  async function handleResetHeroImage() {
+    setUploadingHero(true);
+    const { error } = await supabase
+      .from("kpi_settings")
+      .update({
+        hero_image_url: null,
+        updated_by: userId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", 1);
+    setUploadingHero(false);
+
+    if (error) {
+      toast.error(error.message);
+      return;
+    }
+    toast.success("Foto kepengurusan dikembalikan ke foto bawaan");
+    qc.invalidateQueries({ queryKey: ["public_org_settings"] });
+    qc.invalidateQueries({ queryKey: ["kpi_settings"] });
+  }
 
   const saveMut = useMutation({
     mutationFn: async () => {
@@ -494,6 +565,75 @@ function KpiAndOrgTab() {
               onChange={(e) => setSignatoryLabel(e.target.value)}
               placeholder="Contoh: Ketua Umum / Kepala Divisi HR"
             />
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <ImageIcon className="h-5 w-5 text-primary" /> Foto Kepengurusan (Halaman Depan)
+          </CardTitle>
+          <CardDescription>
+            Unggah foto bersama kabinet baru untuk ditampilkan di halaman awal website tanpa perlu
+            membuka codingan.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="overflow-hidden rounded-xl border bg-muted/40 w-full sm:w-64 aspect-video shrink-0">
+              <img
+                src={publicSettings?.hero_image_url || "/hero-image.jpg"}
+                alt="Preview Foto Kepengurusan"
+                className="h-full w-full object-cover"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.src.endsWith("/hero-image.jpg")) {
+                    img.src = "/hero-image.jpg";
+                  }
+                }}
+              />
+            </div>
+            <div className="space-y-2.5 flex-1">
+              <p className="text-xs text-muted-foreground">
+                Gunakan foto lanskap beresolusi baik (JPG, PNG, atau WebP, maksimal 5 MB).
+              </p>
+              <input
+                ref={heroInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="hidden"
+                onChange={handleHeroImageChange}
+              />
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={uploadingHero}
+                  onClick={() => heroInputRef.current?.click()}
+                  className="gap-1.5"
+                >
+                  {uploadingHero ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Upload className="h-4 w-4" />
+                  )}
+                  {uploadingHero ? "Mengunggah..." : "Ganti Foto Kepengurusan"}
+                </Button>
+                {publicSettings?.hero_image_url && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={uploadingHero}
+                    onClick={handleResetHeroImage}
+                  >
+                    Kembalikan ke Default
+                  </Button>
+                )}
+              </div>
+            </div>
           </div>
         </CardContent>
       </Card>

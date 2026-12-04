@@ -157,6 +157,7 @@ export type Database = {
         Row: {
           attendance_weight: number;
           cabinet_name: string;
+          hero_image_url: string | null;
           id: number;
           jobdesk_weight: number;
           period_name: string;
@@ -168,6 +169,7 @@ export type Database = {
         Insert: {
           attendance_weight?: number;
           cabinet_name?: string;
+          hero_image_url?: string | null;
           id?: number;
           jobdesk_weight?: number;
           period_name?: string;
@@ -179,6 +181,7 @@ export type Database = {
         Update: {
           attendance_weight?: number;
           cabinet_name?: string;
+          hero_image_url?: string | null;
           id?: number;
           jobdesk_weight?: number;
           period_name?: string;
