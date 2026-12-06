@@ -16,7 +16,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
-import { CheckCircle2, XCircle, ScanLine, UserCheck, Search } from "lucide-react";
+import { CheckCircle2, XCircle, ScanLine, UserCheck, Search, CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import { useCurrentUser } from "@/hooks/use-current-user";
 
@@ -74,6 +74,13 @@ function AbsensiPage() {
   const [manualNote, setManualNote] = useState("");
   const [submittingManual, setSubmittingManual] = useState(false);
 
+  // Quick RFID registration state (for HR Admin when an unregistered card is tapped)
+  const [unregisteredCard, setUnregisteredCard] = useState<string | null>(null);
+  const [quickSearch, setQuickSearch] = useState("");
+  const [quickProfileId, setQuickProfileId] = useState("");
+  const [registeringQuick, setRegisteringQuick] = useState(false);
+
+  const isHr = user?.roles.includes("hr_admin");
   const isHrOrKadiv = user?.roles.some((r) => r === "hr_admin" || r === "bph" || r === "kadiv");
   const isDewan = user?.roles.includes("dewan_kegiatan");
   const canUse = isHrOrKadiv || isDewan;
@@ -117,7 +124,7 @@ function AbsensiPage() {
     queryFn: async () => {
       const { data } = await supabase
         .from("profiles")
-        .select("id, full_name, nim, divisions(code)")
+        .select("id, full_name, nim, id_kartu, divisions(code)")
         .order("full_name");
       return data ?? [];
     },
@@ -134,6 +141,24 @@ function AbsensiPage() {
     );
   }, [members, memberSearch]);
 
+  const quickFilteredMembers = useMemo(() => {
+    const q = quickSearch.trim().toLowerCase();
+    const list = (members ?? []).filter((m: any) => {
+      if (!q) return true;
+      return (
+        m.full_name?.toLowerCase().includes(q) ||
+        m.nim?.toLowerCase().includes(q) ||
+        m.divisions?.code?.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a: any, b: any) => {
+      const aHas = Boolean(a.id_kartu);
+      const bHas = Boolean(b.id_kartu);
+      if (aHas !== bHas) return aHas ? 1 : -1;
+      return (a.full_name || "").localeCompare(b.full_name || "");
+    });
+  }, [members, quickSearch]);
+
   useEffect(() => {
     if (initialMeetingId) {
       setMeetingId(initialMeetingId);
@@ -141,45 +166,70 @@ function AbsensiPage() {
   }, [initialMeetingId]);
 
   useEffect(() => {
-    if (activeTab === "rfid" && !meetingSelectOpen) {
+    if (activeTab === "rfid" && !meetingSelectOpen && !unregisteredCard) {
       inputRef.current?.focus();
     }
-  }, [meetingId, activeTab, meetingSelectOpen]);
+  }, [meetingId, activeTab, meetingSelectOpen, unregisteredCard]);
 
   useEffect(() => {
-    if (!last) return;
+    if (!last || unregisteredCard) return;
     const t = setTimeout(() => setLast(null), 3000);
     return () => clearTimeout(t);
-  }, [last]);
+  }, [last, unregisteredCard]);
 
   function invalidateAttendanceQueries() {
     qc.invalidateQueries({ queryKey: ["attendance"] });
     qc.invalidateQueries({ queryKey: ["meetings"] });
+    qc.invalidateQueries({ queryKey: ["proker_meetings"] });
     qc.invalidateQueries({ queryKey: ["kpi"] });
     qc.invalidateQueries({ queryKey: ["divRecap"] });
     qc.invalidateQueries({ queryKey: ["all-kpi"] });
   }
 
+  function closeQuickRegister() {
+    setUnregisteredCard(null);
+    setQuickSearch("");
+    setQuickProfileId("");
+    setLast(null);
+    setTimeout(() => {
+      if (activeTab === "rfid") inputRef.current?.focus();
+    }, 50);
+  }
+
   async function handleTap() {
     const kartu = value.trim();
     setValue("");
-    inputRef.current?.focus();
     if (!meetingId) {
+      inputRef.current?.focus();
       toast.error("Pilih rapat dulu");
       return;
     }
-    if (!kartu) return;
+    if (!kartu) {
+      inputRef.current?.focus();
+      return;
+    }
 
     const { data, error } = await supabase.rpc("record_attendance", {
       _meeting_id: meetingId,
       _id_kartu: kartu,
     });
     if (error) {
+      setUnregisteredCard(null);
       setLast({ ok: false, message: error.message });
+      inputRef.current?.focus();
       return;
     }
     const r = data as any;
     if (!r.ok) {
+      const isUnknownCard = !r.profile && String(r.error || "").toLowerCase().includes("tidak terdaftar");
+      if (isUnknownCard && isHr) {
+        setUnregisteredCard(kartu);
+        setQuickSearch("");
+        setQuickProfileId("");
+      } else {
+        setUnregisteredCard(null);
+        inputRef.current?.focus();
+      }
       setLast({
         ok: false,
         message: r.error,
@@ -188,6 +238,9 @@ function AbsensiPage() {
       });
       return;
     }
+    setUnregisteredCard(null);
+    setQuickSearch("");
+    setQuickProfileId("");
     setLast({
       ok: true,
       name: r.profile.full_name,
@@ -196,6 +249,89 @@ function AbsensiPage() {
       message: "Absensi tercatat",
     });
     invalidateAttendanceQueries();
+    inputRef.current?.focus();
+  }
+
+  async function handleQuickRegister(e: React.FormEvent) {
+    e.preventDefault();
+    if (!meetingId || !unregisteredCard) return;
+    if (!quickProfileId) {
+      toast.error("Pilih pemilik kartu terlebih dahulu");
+      return;
+    }
+
+    const targetMember = (members ?? []).find((m: any) => m.id === quickProfileId) as any;
+    if (
+      targetMember?.id_kartu &&
+      !confirm(
+        `${targetMember.full_name} sudah memiliki kartu (${targetMember.id_kartu}). Ganti dengan kartu baru (${unregisteredCard}) dan langsung absenkan?`,
+      )
+    ) {
+      return;
+    }
+
+    setRegisteringQuick(true);
+    const { data: regData, error: regErr } = await supabase.rpc("register_card", {
+      _profile_id: quickProfileId,
+      _id_kartu: unregisteredCard,
+    });
+    if (regErr) {
+      setRegisteringQuick(false);
+      toast.error(regErr.message);
+      return;
+    }
+    const regRes = regData as { ok?: boolean; error?: string } | null;
+    if (!regRes?.ok) {
+      setRegisteringQuick(false);
+      toast.error(regRes?.error || "Gagal mendaftarkan kartu RFID");
+      return;
+    }
+
+    const { data: attData, error: attErr } = await supabase.rpc("record_attendance", {
+      _meeting_id: meetingId,
+      _id_kartu: unregisteredCard,
+    });
+    setRegisteringQuick(false);
+
+    qc.invalidateQueries({ queryKey: ["absensi-members-list"] });
+    qc.invalidateQueries({ queryKey: ["profiles-list"] });
+
+    if (attErr) {
+      toast.error(`Kartu terdaftar, tetapi absen gagal: ${attErr.message}`);
+      closeQuickRegister();
+      return;
+    }
+
+    const attRes = attData as any;
+    if (!attRes?.ok) {
+      if (attRes?.already && attRes?.profile) {
+        toast.info(
+          `Kartu terdaftar untuk ${attRes.profile.full_name} (sebelumnya sudah tercatat absen di rapat ini).`,
+        );
+      } else {
+        toast.error(attRes?.error || "Kartu terdaftar, tetapi absensi gagal dicatat");
+      }
+      closeQuickRegister();
+      return;
+    }
+
+    setUnregisteredCard(null);
+    setQuickSearch("");
+    setQuickProfileId("");
+    setLast({
+      ok: true,
+      name: attRes.profile.full_name,
+      avatar: attRes.profile.avatar_url,
+      status: attRes.status,
+      message: "Kartu baru terdaftar & absensi tercatat",
+    });
+    toast.success(
+      `${attRes.profile.full_name}: Kartu ${unregisteredCard} terdaftar & ${String(attRes.status).toUpperCase()} tercatat!`,
+    );
+    invalidateAttendanceQueries();
+    setTimeout(() => {
+      if (activeTab === "rfid") inputRef.current?.focus();
+    }, 50);
   }
 
   async function handleManualSubmit(e: React.FormEvent) {
@@ -324,9 +460,9 @@ function AbsensiPage() {
                   }
                 }}
                 onBlur={() => {
-                  if (activeTab === "rfid" && !meetingSelectOpen) {
+                  if (activeTab === "rfid" && !meetingSelectOpen && !unregisteredCard) {
                     setTimeout(() => {
-                      if (!meetingSelectOpen) inputRef.current?.focus();
+                      if (!meetingSelectOpen && !unregisteredCard) inputRef.current?.focus();
                     }, 100);
                   }
                 }}
@@ -439,28 +575,104 @@ function AbsensiPage() {
         <Card
           className={`border-2 ${last.ok ? "border-success" : "border-destructive"} animate-in fade-in`}
         >
-          <CardContent className="flex items-center gap-4 p-5">
-            {last.ok ? (
-              <CheckCircle2 className="h-12 w-12 text-success" />
-            ) : (
-              <XCircle className="h-12 w-12 text-destructive" />
-            )}
-            {last.avatar !== undefined && (
-              <Avatar className="h-14 w-14">
-                <AvatarImage src={last.avatar ?? undefined} />
-                <AvatarFallback>{(last.name ?? "??").slice(0, 2).toUpperCase()}</AvatarFallback>
-              </Avatar>
-            )}
-            <div className="flex-1">
-              <p className="text-lg font-semibold">{last.name ?? last.message}</p>
-              <p className="text-sm text-muted-foreground">
-                {last.ok ? last.message : last.name ? last.message : "Kartu tidak terdaftar"}
-              </p>
+          <CardContent className="p-5 space-y-4">
+            <div className="flex items-center gap-4">
+              {last.ok ? (
+                <CheckCircle2 className="h-12 w-12 text-success shrink-0" />
+              ) : (
+                <XCircle className="h-12 w-12 text-destructive shrink-0" />
+              )}
+              {last.avatar !== undefined && (
+                <Avatar className="h-14 w-14">
+                  <AvatarImage src={last.avatar ?? undefined} />
+                  <AvatarFallback>{(last.name ?? "??").slice(0, 2).toUpperCase()}</AvatarFallback>
+                </Avatar>
+              )}
+              <div className="flex-1 min-w-0">
+                <p className="text-lg font-semibold truncate">{last.name ?? last.message}</p>
+                <p className="text-sm text-muted-foreground">
+                  {last.ok
+                    ? last.message
+                    : last.name
+                      ? last.message
+                      : unregisteredCard
+                        ? `UID kartu ${unregisteredCard} belum tertaut ke akun anggota mana pun.`
+                        : "Kartu tidak terdaftar"}
+                </p>
+              </div>
+              {last.ok && last.status && (
+                <Badge className={`text-base ${getStatusBadgeClass(last.status)}`}>
+                  {last.status.toUpperCase()}
+                </Badge>
+              )}
             </div>
-            {last.ok && last.status && (
-              <Badge className={`text-base ${getStatusBadgeClass(last.status)}`}>
-                {last.status.toUpperCase()}
-              </Badge>
+
+            {!last.ok && unregisteredCard && isHr && activeTab === "rfid" && (
+              <form
+                onSubmit={handleQuickRegister}
+                className="rounded-xl border bg-muted/40 p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <CreditCard className="h-4 w-4 text-primary" />
+                    <span>Daftarkan Kartu Kilat (UID: </span>
+                    <code className="rounded bg-background px-1.5 py-0.5 font-mono text-xs border">
+                      {unregisteredCard}
+                    </code>
+                    <span>)</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={closeQuickRegister}
+                    disabled={registeringQuick}
+                  >
+                    Batal
+                  </Button>
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="relative">
+                    <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" />
+                    <Input
+                      className="pl-9 bg-background"
+                      placeholder="Cari nama / NPM / divisi pemilik..."
+                      value={quickSearch}
+                      onChange={(e) => setQuickSearch(e.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                  <Select value={quickProfileId} onValueChange={setQuickProfileId}>
+                    <SelectTrigger className="bg-background">
+                      <SelectValue placeholder="Pilih pemilik kartu..." />
+                    </SelectTrigger>
+                    <SelectContent className="max-h-64">
+                      {quickFilteredMembers.map((m: any) => (
+                        <SelectItem key={m.id} value={m.id}>
+                          {m.full_name}
+                          {m.divisions?.code ? ` (${m.divisions.code})` : ""}
+                          {m.id_kartu ? " · Sudah ada kartu" : " · Belum punya kartu"}
+                        </SelectItem>
+                      ))}
+                      {quickFilteredMembers.length === 0 && (
+                        <div className="p-2 text-xs text-muted-foreground">
+                          Anggota tidak ditemukan.
+                        </div>
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-xs text-muted-foreground">
+                    Sekali klik: kartu disimpan ke anggota terpilih dan langsung tercatat hadir/telat.
+                  </p>
+                  <Button type="submit" disabled={!quickProfileId || registeringQuick}>
+                    {registeringQuick ? "Menyimpan..." : "Daftarkan & Langsung Absen"}
+                  </Button>
+                </div>
+              </form>
             )}
           </CardContent>
         </Card>
