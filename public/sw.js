@@ -1,4 +1,4 @@
-const CACHE_NAME = "hmm-kpi-v5";
+const CACHE_NAME = "hmm-kpi-v6";
 const STATIC_ASSETS = [
   "/manifest.json",
   "/hmm-logo.png",

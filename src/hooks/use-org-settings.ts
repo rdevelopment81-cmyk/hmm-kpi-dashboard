@@ -21,6 +21,41 @@ export const DEFAULT_ORG_SETTINGS: PublicOrgSettings = {
   jobdesk_weight: 0.5,
 };
 
+const ORG_SETTINGS_CACHE_KEY = "hmm_org_settings_cache";
+
+export function readCachedOrgSettings(): PublicOrgSettings | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(ORG_SETTINGS_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PublicOrgSettings>;
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      cabinet_name:
+        typeof parsed.cabinet_name === "string" && parsed.cabinet_name.trim()
+          ? parsed.cabinet_name
+          : DEFAULT_ORG_SETTINGS.cabinet_name,
+      period_name:
+        typeof parsed.period_name === "string" && parsed.period_name.trim()
+          ? parsed.period_name
+          : DEFAULT_ORG_SETTINGS.period_name,
+      signatory_label:
+        typeof parsed.signatory_label === "string" && parsed.signatory_label.trim()
+          ? parsed.signatory_label
+          : DEFAULT_ORG_SETTINGS.signatory_label,
+      hero_image_url:
+        typeof parsed.hero_image_url === "string" && parsed.hero_image_url.trim()
+          ? parsed.hero_image_url
+          : null,
+      require_registration_code: Boolean(parsed.require_registration_code),
+      attendance_weight: Number(parsed.attendance_weight ?? DEFAULT_ORG_SETTINGS.attendance_weight),
+      jobdesk_weight: Number(parsed.jobdesk_weight ?? DEFAULT_ORG_SETTINGS.jobdesk_weight),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export function useOrgSettings() {
   return useQuery({
     queryKey: ["public_org_settings"],
@@ -37,7 +72,7 @@ export function useOrgSettings() {
       }
 
       const row = data as Record<string, unknown>;
-      return {
+      const resolved: PublicOrgSettings = {
         cabinet_name:
           typeof row.cabinet_name === "string" && row.cabinet_name.trim()
             ? row.cabinet_name
@@ -58,6 +93,16 @@ export function useOrgSettings() {
         attendance_weight: Number(row.attendance_weight ?? DEFAULT_ORG_SETTINGS.attendance_weight),
         jobdesk_weight: Number(row.jobdesk_weight ?? DEFAULT_ORG_SETTINGS.jobdesk_weight),
       };
+
+      if (typeof window !== "undefined") {
+        try {
+          window.localStorage.setItem(ORG_SETTINGS_CACHE_KEY, JSON.stringify(resolved));
+        } catch {
+          // Abaikan jika penyimpanan browser penuh / diblokir
+        }
+      }
+
+      return resolved;
     },
   });
 }

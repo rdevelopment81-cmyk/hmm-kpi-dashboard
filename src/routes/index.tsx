@@ -1,6 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { useOrgSettings } from "@/hooks/use-org-settings";
+import {
+  readCachedOrgSettings,
+  useOrgSettings,
+  type PublicOrgSettings,
+} from "@/hooks/use-org-settings";
 
 export const Route = createFileRoute("/")({
   component: Landing,
@@ -17,7 +22,16 @@ export const Route = createFileRoute("/")({
 });
 
 function Landing() {
-  const { data: orgSettings } = useOrgSettings();
+  const { data: orgSettings, isLoading } = useOrgSettings();
+  const [cachedSettings, setCachedSettings] = useState<PublicOrgSettings | null>(null);
+
+  useEffect(() => {
+    setCachedSettings(readCachedOrgSettings());
+  }, []);
+
+  const effectiveSettings = orgSettings ?? cachedSettings;
+  const showHeroSkeleton = !effectiveSettings && isLoading;
+
   return (
     <div className="min-h-screen bg-background">
       <header className="border-b border-border/60 bg-card">
@@ -30,10 +44,10 @@ function Landing() {
             />
             <div>
               <p className="text-sm font-semibold leading-tight">
-                {orgSettings?.cabinet_name ?? "HMM FEB UNPAK"}
+                {effectiveSettings?.cabinet_name ?? "HMM FEB UNPAK"}
               </p>
               <p className="text-xs text-muted-foreground">
-                {orgSettings?.period_name ?? "Himpunan Mahasiswa Manajemen"}
+                {effectiveSettings?.period_name ?? "Himpunan Mahasiswa Manajemen"}
               </p>
             </div>
           </div>
@@ -47,8 +61,8 @@ function Landing() {
         <section className="grid gap-10 md:grid-cols-2 md:items-center">
           <div>
             <span className="inline-flex rounded-full bg-accent/30 px-3 py-1 text-xs font-semibold text-accent-foreground">
-              {orgSettings?.cabinet_name ?? "Himpunan Mahasiswa Manajemen FEB UNPAK"} ·{" "}
-              {orgSettings?.period_name ?? "Periode Kepengurusan"}
+              {effectiveSettings?.cabinet_name ?? "Himpunan Mahasiswa Manajemen FEB UNPAK"} ·{" "}
+              {effectiveSettings?.period_name ?? "Periode Kepengurusan"}
             </span>
             <h1 className="mt-4 text-4xl font-bold tracking-tight md:text-5xl">
               Key Performance Indikator
@@ -62,18 +76,22 @@ function Landing() {
               </Link>
             </div>
           </div>
-          <div className="overflow-hidden rounded-2xl shadow-xl border border-border/50">
-            <img
-              src={orgSettings?.hero_image_url || "/hero-image.jpg"}
-              alt={`Foto Bersama Pengurus ${orgSettings?.cabinet_name ?? "HMM FEB UNPAK"}`}
-              className="h-full w-full object-cover"
-              onError={(e) => {
-                const img = e.currentTarget;
-                if (!img.src.endsWith("/hero-image.jpg")) {
-                  img.src = "/hero-image.jpg";
-                }
-              }}
-            />
+          <div className="overflow-hidden rounded-2xl shadow-xl border border-border/50 bg-muted/40">
+            {showHeroSkeleton ? (
+              <div className="aspect-[16/10] w-full animate-pulse bg-muted" />
+            ) : (
+              <img
+                src={effectiveSettings?.hero_image_url || "/hero-image.jpg"}
+                alt={`Foto Bersama Pengurus ${effectiveSettings?.cabinet_name ?? "HMM FEB UNPAK"}`}
+                className="h-full w-full object-cover"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (!img.src.endsWith("/hero-image.jpg")) {
+                    img.src = "/hero-image.jpg";
+                  }
+                }}
+              />
+            )}
           </div>
         </section>
       </main>
